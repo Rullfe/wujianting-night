@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      PROJECT: wujianting-night
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -19,9 +22,41 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Resolve Cloudflare account
+        id: account
+        run: |
+          resp=$(curl -sS -f -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            https://api.cloudflare.com/client/v4/accounts)
+          id=$(echo "$resp" | jq -r '.result[0].id // empty')
+          if [ -z "$id" ]; then
+            echo "::error::无法解析 Account ID，请检查 API Token 权限"
+            echo "$resp" | head -c 600
+            exit 1
+          fi
+          echo "::add-mask::$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "Account resolved."
+
+      - name: Ensure Pages project exists
+        run: |
+          base="https://api.cloudflare.com/client/v4/accounts/${{ steps.account.outputs.id }}/pages/projects"
+          code=$(curl -sS -o /tmp/project.json -w '%{http_code}' \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/$PROJECT")
+          if [ "$code" = "404" ]; then
+            echo "Creating project $PROJECT ..."
+            curl -sS -f -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H 'Content-Type: application/json' \
+              -d "{\"name\":\"$PROJECT\",\"production_branch\":\"main\"}" \
+              "$base" | jq '{success, name:.result.name}'
+          elif [ "$code" = "200" ]; then
+            echo "Project already exists."
+          else
+            echo "Unexpected status $code"; cat /tmp/project.json; exit 1
+          fi
+
       - name: Deploy Pages (static + Functions)
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy public --project-name wujianting-night
+          accountId: ${{ steps.account.outputs.id }}
+          command: pages deploy public --project-name ${{ env.PROJECT }}
