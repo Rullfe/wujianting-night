@@ -3,13 +3,15 @@
 const META = {
   title: '五间厅之夜',
   chapters: 8,
-  subtitle: '史料纪事 · 八幕 · 附出处',
+  subtitle: '史料纪事 · 八幕 · 考据',
   event: '西安事变',
   date: '1936-12-12',
   startClock: '05:00',
   endClock: '约 09:00',
   route: '华清池五间厅 → 骊山虎斑石 → 西安新城大楼',
   sources: 16,
+  quizzes: 8,
+  archiveEntries: 30,
   runtime: 'cloudflare-pages-functions'
 };
 

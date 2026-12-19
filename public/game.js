@@ -1,10 +1,11 @@
-/* 《五间厅之夜》· 史料纪事
+/* 《五间厅之夜》· 史料纪事 · 考据版
  * 一九三六年十二月十二日，临潼华清池 → 骊山西绣岭 → 西安新城大楼
  * 全部叙述取自公开史料与亲历者回忆，异文并存处逐条标注。
+ * 玩法：史实不可更改，玩家以「考据者」身份辨析出处、排线索、解锁档案。
  * 原生 JS，无框架、无外部资源；Cloudflare Pages 静态托管 + Functions(/api/*)
  */
 
-const SAVE_KEY = 'wujianting_night_save_v2';
+const SAVE_KEY = 'wujianting_night_save_v3';
 const SOUND_KEY = 'wujianting_night_sound_v1';
 const API_RECORD = '/api/record';
 
@@ -262,10 +263,127 @@ const CHAPTERS = [
   }
 ];
 
+/* ---------------- 考据题 ----------------
+ * 题干、选项、正解、解析全部取自上列史料；干扰项也都是史料中出现过的
+ * 真实人名、地名、器物或说法，只是归属、时序、口径不同。史实本身不因选择改变。
+ */
+
+const QUIZ = [
+  {
+    type: 'single', tag: '部队辨析',
+    q: '当夜执行临潼「扣蒋」、冲进华清池的是哪支部队？',
+    options: [
+      { t: '东北军卫队第一、二营', ok: true },
+      { t: '杨虎城十七路军' },
+      { t: '红军' }
+    ],
+    fact: '白凤翔任临潼方向总指挥，孙铭九率卫队第二营突击，王玉瓒的卫队第一营在华清池里应外合；十七路军同夜负责西安城内，蒋介石最担心、也一度误判的才是红军。',
+    src: ['S4', 'S16', 'S2']
+  },
+  {
+    type: 'single', tag: '名物辨析',
+    q: '蒋介石下榻的这排平房，旧名是什么？',
+    options: [
+      { t: '环园' },
+      { t: '桐阴轩', ok: true },
+      { t: '飞霞阁' }
+    ],
+    fact: '五间厅始建于清光绪二十六年（1900），又名桐阴轩；「环园」是它所在的庭园之名，「飞霞阁」是园内对面的一座方形楼阁，三者不可混同。',
+    src: ['S6', 'S7']
+  },
+  {
+    type: 'single', tag: '线索辨析',
+    q: '哪件遗落物成了下令搜山的直接线索？',
+    options: [
+      { t: '假牙' },
+      { t: '一只鞋', ok: true },
+      { t: '皮包' }
+    ],
+    fact: '假牙、皮包留在卧房，只用来判断「人没跑远」；白凤翔正在审问钱大钧时，士兵报告在华清池外发现蒋介石的一只鞋，随即命刘桂五、孙铭九、王玉瓒率兵搜山。',
+    src: ['S3', 'S4', 'S1']
+  },
+  {
+    type: 'single', tag: '引文归属',
+    q: '「山上满是乱石、枯草和树杈子，但大家全然不顾荆棘扎手、坡陡难爬」出自哪里？',
+    options: [
+      { t: '孙铭九回忆' },
+      { t: '《西安半月记》' },
+      { t: '卫队第一营亲历者回忆', ok: true }
+    ],
+    fact: '此句见吕瑞周回忆录整理的《风雨千秋》亲历西安事变篇，记述卫队一营从左侧上山、二营从右侧上山拉网搜查；孙铭九回忆与《西安半月记》另有各自笔法。',
+    src: ['S15', 'S2', 'S5']
+  },
+  {
+    type: 'single', tag: '沿革辨析',
+    q: '虎斑石旁那座亭，1986年12月定名为？',
+    options: [
+      { t: '捉蒋亭' },
+      { t: '蒙难亭' },
+      { t: '兵谏亭', ok: true }
+    ],
+    fact: '三个名字都是真实的，只是年代不同：初名正气亭，1946年胡宗南重修改名蒙难亭，1949年后改捉蒋亭，1986年12月定名兵谏亭。',
+    src: ['S8', 'S1']
+  },
+  {
+    type: 'order', tag: '线索排序',
+    q: '按史料叙述顺序，排好搜山这条线索链（依次点击）：',
+    items: [
+      '冲进卧室：被褥尚温、衣帽假牙俱在',
+      '后山墙下发现一只鞋',
+      '刘多荃下令搜山、封锁院门山口与各条大路',
+      '半山腰虎斑石岩隙发现蒋介石'
+    ],
+    shuffle: [2, 0, 3, 1],
+    fact: '史料多按「人去房空 → 一只鞋 → 下令搜山 → 半山腰发现」叙述；本幕为倒叙，卧房被发现与山上躲藏几乎同时发生。',
+    src: ['S1', 'S3', 'S13', 'S16']
+  },
+  {
+    type: 'single', tag: '人物辨析',
+    q: '是谁的一瞥，让搜山队伍锁定了方向？',
+    options: [
+      { t: '陈思孝' },
+      { t: '钱大钧' },
+      { t: '蒋孝镇', ok: true }
+    ],
+    fact: '被陈思孝抓住、在寒风中哆嗦而不肯讲出方位的，是贴身侍卫、侄儿蒋孝镇；他无意朝山上斜乜一眼，孙铭九据此指挥追索。陈思孝是随后喊出「委员长在这里」的人，钱大钧则在院内激战中胸部中弹重伤。',
+    src: ['S2', 'S12', 'S7']
+  },
+  {
+    type: 'single', tag: '人物辨析',
+    q: '找到蒋介石后，白凤翔做了什么？',
+    options: [
+      { t: '脱下自己的狐皮大衣披在他身上', ok: true },
+      { t: '脱下自己的鞋给蒋穿上' },
+      { t: '蹲下把蒋背下山' }
+    ],
+    fact: '三件事都见于史料，但主角不同：脱鞋相让的是蒋孝镇，背蒋下山的是孙铭九，脱狐皮大衣相披并命刘桂五、孙铭九陪护入城的是白凤翔。',
+    src: ['S4', 'S3', 'S2']
+  }
+];
+
+/* ---------------- 档案解锁 ---------------- */
+
+const ARCHIVE_TOTAL = PEOPLE.length + PLACES.length + OBJECTS.length;
+function unlocksFor(i) {
+  const keys = [`p${2 * i}`, `p${2 * i + 1}`, `l${i}`];
+  if (i < OBJECTS.length) keys.push(`o${i}`);
+  return keys;
+}
+function unlockedCount() {
+  return Math.min(ARCHIVE_TOTAL, state.chapter >= 0
+    ? Array.from({ length: state.chapter + 1 }, (_, i) => unlocksFor(i)).flat().length
+    : 0);
+}
+
 /* ---------------- 状态 ---------------- */
 
 function initialState() {
-  return { chapter: 0, notesOpen: false, read: [] };
+  return {
+    chapter: 0, notesOpen: false,
+    answers: [],          // 每题 { ok, picked } 或 { ok, order }
+    orderDraft: [],
+    streak: 0, bestStreak: 0
+  };
 }
 let state = initialState();
 let typingTimer = null;
@@ -309,6 +427,8 @@ function sfx(kind) {
     else if (kind === 'wind') noiseBurst(1.6, 0.03, 260);
     else if (kind === 'step') noiseBurst(0.09, 0.045, 420);
     else if (kind === 'click') noiseBurst(0.05, 0.03, 1800);
+    else if (kind === 'right') noiseBurst(0.12, 0.06, 1100);
+    else if (kind === 'wrong') noiseBurst(0.18, 0.06, 380);
   } catch (e) { /* 静默降级 */ }
 }
 
@@ -316,10 +436,10 @@ function sfx(kind) {
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-['boot', 'bootNew', 'bootResume', 'hud', 'clock', 'place', 'coord', 'progress',
+['boot', 'bootNew', 'bootResume', 'hud', 'clock', 'place', 'coord', 'quizScore', 'progress',
  'archiveBtn', 'archive', 'archiveClose', 'archiveTabs', 'archiveBody',
  'stage', 'chapterNo', 'chapterTime', 'chapterTitle', 'sceneBadge', 'map',
- 'narrative', 'quotes', 'notesToggle', 'notes', 'continueBtn', 'soundBtn',
+ 'narrative', 'quotes', 'notesToggle', 'notes', 'quiz', 'continueBtn', 'soundBtn',
  'ending', 'endingBody', 'endingRestart'].forEach((k) => { els[k] = $(k); });
 
 function escapeHtml(t) {
@@ -330,6 +450,7 @@ function srcChips(ids) {
   return srcById(ids || []).map((s) =>
     `<a class="chip" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.org)} ${escapeHtml(s.name)}">${s.id}</a>`).join('');
 }
+function score() { return state.answers.filter((a) => a && a.ok).length; }
 
 /* ---------------- 骊山剖面示意图（按真实地名标注） ---------------- */
 
@@ -375,6 +496,7 @@ function renderHud() {
   els.clock.textContent = ch.time;
   els.place.textContent = ch.place;
   els.coord.textContent = ch.coord;
+  els.quizScore.textContent = `考据 ${score()}/${QUIZ.length}`;
   els.progress.innerHTML = CHAPTERS.map((c, i) =>
     `<i class="dot ${i < state.chapter ? 'done' : ''} ${i === state.chapter ? 'now' : ''}" title="${c.cn} ${c.title}"></i>`
   ).join('');
@@ -400,6 +522,114 @@ function renderNotes(ch) {
     <p class="notes-foot">编号对应页末「史料索引」；异文处并列呈现，不择一为真。</p>
   </div>`;
 }
+
+/* ---------------- 考据题 ---------------- */
+
+function quizHead(q, i) {
+  return `<div class="quiz-head"><span class="quiz-tag">考据 · ${escapeHtml(q.tag)}</span>
+    <span class="quiz-num">${i + 1} / ${QUIZ.length}</span></div>
+    <p class="quiz-q">${escapeHtml(q.q)}</p>`;
+}
+function quizFact(q, ok) {
+  return `<div class="quiz-fact ${ok ? 'right' : 'wrong'}">
+    <b>${ok ? '✓ 考据无误' : '✗ 再看一眼'}</b>
+    <p>${escapeHtml(q.fact)}</p>
+    <div class="quiz-fact-src">依据 ${srcChips(q.src)}</div>
+  </div>`;
+}
+
+function renderQuiz() {
+  const i = state.chapter;
+  const q = QUIZ[i];
+  const ans = state.answers[i];
+  if (ans) {
+    if (q.type === 'single') {
+      els.quiz.innerHTML = `<div class="quiz done">${quizHead(q, i)}
+        <div class="quiz-opts">${q.options.map((o, j) => `
+          <div class="qopt locked ${o.ok ? 'right' : ''} ${ans.picked === j && !o.ok ? 'bad' : ''}">
+            <span class="qopt-idx">${'ABC'[j]}</span><span>${escapeHtml(o.t)}</span>
+            <span class="qopt-mark">${o.ok ? '✓' : (ans.picked === j ? '✗' : '')}</span>
+          </div>`).join('')}</div>${quizFact(q, ans.ok)}</div>`;
+    } else {
+      els.quiz.innerHTML = `<div class="quiz done">${quizHead(q, i)}
+        <ol class="quiz-order">${ans.order.map((k, n) => `
+          <li class="${q.items[k] === q.items[n] ? 'right' : 'bad'}">
+            <span>${n + 1}</span>${escapeHtml(q.items[k])}</li>`).join('')}</ol>
+        ${quizFact(q, ans.ok)}</div>`;
+    }
+    return;
+  }
+
+  if (q.type === 'single') {
+    els.quiz.innerHTML = `<div class="quiz">${quizHead(q, i)}
+      <div class="quiz-opts">${q.options.map((o, j) => `
+        <button class="qopt" data-act="pick" data-i="${j}">
+          <span class="qopt-idx">${'ABC'[j]}</span><span>${escapeHtml(o.t)}</span><span class="qopt-mark">›</span>
+        </button>`).join('')}</div>
+      <p class="quiz-tip">三选项都是史料中出现过的说法 · 作答后立即给出依据</p></div>`;
+  } else {
+    const draft = state.orderDraft;
+    els.quiz.innerHTML = `<div class="quiz">${quizHead(q, i)}
+      <ol class="quiz-order draft">${draft.map((k, n) => `
+        <li class="picked"><span>${n + 1}</span>${escapeHtml(q.items[k])}</li>`).join('')}</ol>
+      <div class="quiz-opts">${q.shuffle.map((k, j) => `
+        <button class="qopt ${draft.includes(k) ? 'used' : ''}" data-act="ord" data-i="${k}" ${draft.includes(k) ? 'disabled' : ''}>
+          <span class="qopt-idx">${'ABCD'[j]}</span><span>${escapeHtml(q.items[k])}</span><span class="qopt-mark">${draft.includes(k) ? '✓' : '›'}</span>
+        </button>`).join('')}</div>
+      <div class="quiz-foot"><button class="qreset" data-act="reset">重排</button>
+        <span>${draft.length} / ${q.items.length} 已排</span></div></div>`;
+  }
+}
+
+function recordAnswer(ok, payload) {
+  const i = state.chapter;
+  state.answers[i] = Object.assign({ ok }, payload);
+  state.streak = ok ? state.streak + 1 : 0;
+  state.bestStreak = Math.max(state.bestStreak, state.streak);
+  state.orderDraft = [];
+  sfx(ok ? 'right' : 'wrong');
+  saveLocal();
+  renderQuiz();
+  renderHud();
+  setContinueLabel();
+  if (ok && state.streak >= 3) {
+    const tag = document.createElement('span');
+    tag.className = 'streak';
+    tag.textContent = `连对 ${state.streak} 题`;
+    els.quiz.appendChild(tag);
+  }
+}
+
+function onQuizClick(e) {
+  const b = e.target.closest('[data-act]');
+  if (!b || state.answers[state.chapter]) return;
+  const q = QUIZ[state.chapter];
+  const act = b.dataset.act;
+  if (act === 'pick') {
+    const j = Number(b.dataset.i);
+    recordAnswer(!!q.options[j].ok, { picked: j });
+  } else if (act === 'ord') {
+    const k = Number(b.dataset.i);
+    if (state.orderDraft.includes(k)) return;
+    state.orderDraft.push(k);
+    if (state.orderDraft.length === q.items.length) {
+      const ok = state.orderDraft.every((v, n) => v === n);
+      recordAnswer(ok, { order: state.orderDraft.slice() });
+    } else { sfx('click'); renderQuiz(); }
+  } else if (act === 'reset') {
+    state.orderDraft = [];
+    sfx('click'); renderQuiz();
+  }
+}
+
+function setContinueLabel() {
+  const answered = !!state.answers[state.chapter];
+  els.continueBtn.textContent = state.chapter === CHAPTERS.length - 1
+    ? (answered ? '天亮了 · 查看考据结果' : '跳过考据 · 查看结果')
+    : (answered ? `继续 · ${CHAPTERS[state.chapter + 1].cn}` : `跳过考据 · 继续 · ${CHAPTERS[state.chapter + 1].cn}`);
+}
+
+/* ---------------- 逐字 ---------------- */
 
 function typeText(text) {
   clearInterval(typingTimer);
@@ -434,7 +664,7 @@ function revealAfterTyping() {
   requestAnimationFrame(() => els.quotes.classList.add('show'));
   els.notesToggle.hidden = false;
   els.continueBtn.hidden = false;
-  els.continueBtn.textContent = state.chapter === CHAPTERS.length - 1 ? '天亮了 · 查看史料索引' : `继续 · ${CHAPTERS[state.chapter + 1].cn}`;
+  setContinueLabel();
   awaitingContinue = true;
 }
 
@@ -449,6 +679,7 @@ function renderChapter() {
   renderHud();
   renderQuotes(ch);
   renderNotes(ch);
+  renderQuiz();
   saveLocal();
   sfx(ch.scene === 'gun' ? 'gun' : ch.scene === 'fall' ? 'fall' : ch.scene === 'enemy' ? 'step' : 'wind');
   typeText(ch.text);
@@ -470,17 +701,20 @@ const ARCHIVE = {
   timeline: () => TIMELINE.map((e) => `
     <li class="tl-item"><span class="tl-time">${escapeHtml(e.t)}</span>
       <p>${escapeHtml(e.label)}</p><div class="tl-src">${srcChips(e.ids)}</div></li>`).join(''),
-  people: () => PEOPLE.map((p) => `
-    <li class="ar-item"><b>${escapeHtml(p[0])}</b><p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`).join(''),
-  places: () => PLACES.map((p) => `
-    <li class="ar-item"><b>${escapeHtml(p[0])}</b><p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`).join(''),
-  objects: () => OBJECTS.map((p) => `
-    <li class="ar-item"><b>${escapeHtml(p[0])}</b><p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`).join(''),
+  people: () => PEOPLE.map((p, i) => arItem(`p${i}`, p)).join(''),
+  places: () => PLACES.map((p, i) => arItem(`l${i}`, p)).join(''),
+  objects: () => OBJECTS.map((p, i) => arItem(`o${i}`, p)).join(''),
   sources: () => SOURCES.map((s) => `
     <li class="ar-item src-item"><b>${s.id} · ${escapeHtml(s.org)}</b>
       <p>${escapeHtml(s.name)}${s.year ? ' · ' + escapeHtml(s.year) : ''}</p>
       <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a></li>`).join('')
 };
+
+function arItem(key, p) {
+  const got = Array.from({ length: state.chapter + 1 }, (_, i) => unlocksFor(i)).flat().includes(key);
+  return `<li class="ar-item ${got ? 'got' : 'togo'}"><b>${escapeHtml(p[0])}<span class="ar-badge">${got ? '已解锁' : '未至'}</span></b>
+    <p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`;
+}
 
 function renderArchive() {
   els.archiveTabs.querySelectorAll('button').forEach((b) => {
@@ -488,7 +722,9 @@ function renderArchive() {
     b.setAttribute('aria-selected', String(b.dataset.tab === archiveTab));
   });
   const cls = archiveTab === 'timeline' ? 'tl-list' : 'ar-list';
-  els.archiveBody.innerHTML = `<ul class="${cls}">${ARCHIVE[archiveTab]()}</ul>`;
+  const head = ['people', 'places', 'objects'].includes(archiveTab)
+    ? `<p class="ar-progress">档案解锁 ${unlockedCount()} / ${ARCHIVE_TOTAL} · 随幕次点亮</p>` : '';
+  els.archiveBody.innerHTML = head + `<ul class="${cls}">${ARCHIVE[archiveTab]()}</ul>`;
 }
 function toggleArchive(open) {
   els.archive.hidden = !open;
@@ -507,8 +743,19 @@ function loadLocal() {
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (typeof s.chapter !== 'number' || s.chapter < 0 || s.chapter >= CHAPTERS.length) return null;
-    return Object.assign(initialState(), s);
+    const d = initialState();
+    return Object.assign(d, s, {
+      answers: Array.isArray(s.answers) ? s.answers : [],
+      orderDraft: Array.isArray(s.orderDraft) ? s.orderDraft : []
+    });
   } catch (e) { return null; }
+}
+
+function rankOf(n) {
+  if (n === QUIZ.length) return ['异文辨析者', '八题全中，且已能分辨回忆录之间的彼此出入'];
+  if (n >= 6) return ['史料熟读者', '出处与归属大体不错，再看一遍异文条即可'];
+  if (n >= 3) return ['初读者', '线索记得几处，档案里还有不少可翻'];
+  return ['重读者', '不妨从其一再走一遍，顺手展开每幕史料注'];
 }
 
 function pushRecord() {
@@ -520,6 +767,10 @@ function pushRecord() {
       event: '1936-12-12',
       chapters: CHAPTERS.length,
       sources: SOURCES.length,
+      quiz: QUIZ.length,
+      score: score(),
+      bestStreak: state.bestStreak,
+      unlocked: unlockedCount(),
       finishedChapter: CHAPTERS[state.chapter].title
     })
   }).then((r) => r.ok ? r.json() : null)
@@ -531,13 +782,28 @@ function showEnding() {
   els.hud.hidden = true;
   els.stage.hidden = true;
   els.ending.hidden = false;
+  const n = score();
+  const [rank, desc] = rankOf(n);
+  const missed = QUIZ.map((q, i) => ({ q, i })).filter((x) => !state.answers[x.i] || !state.answers[x.i].ok);
   els.endingBody.innerHTML = `
+    <div class="result">
+      <div class="result-score"><span>考据</span><b>${n}<i>/${QUIZ.length}</i></b></div>
+      <div class="result-rank"><span>评级</span><b>${rank}</b><p>${desc}</p></div>
+    </div>
+    <div class="result-grid">
+      <div><span>最长连对</span><b>${state.bestStreak} 题</b></div>
+      <div><span>档案解锁</span><b>${unlockedCount()} / ${ARCHIVE_TOTAL}</b></div>
+      <div><span>史料来源</span><b>${SOURCES.length} 种</b></div>
+      <div><span>通关幕次</span><b>8 / 8</b></div>
+    </div>
+    ${missed.length ? `<h3>可再翻的 ${missed.length} 处</h3><ul class="miss-list">${missed.map((x) => `
+      <li><span>${CHAPTERS[x.i].cn}</span>${escapeHtml(x.q.q)}<div>${srcChips(x.q.src)}</div></li>`).join('')}</ul>` : '<p class="perfect">八题全中 · 异文并存处也都对上了。</p>'}
     <p class="end-lead">一九三六年十二月十二日，凌晨五时至上午九时许。从华清池五间厅三号房，到骊山西绣岭虎斑石岩隙，再到西安绥靖公署新城大楼东厢房。</p>
     <h3>当日时间轴</h3>
     <ul class="tl-list end-tl">${ARCHIVE.timeline()}</ul>
     <h3>史料索引 · ${SOURCES.length} 种</h3>
     <ul class="ar-list end-src">${ARCHIVE.sources()}</ul>
-    <p class="end-note">本作八幕依用户给定的八个节点展开，叙述、人名、番号、地名、器物、时刻与引语均取自上列公开史料及亲历者回忆；回忆录彼此出入处，以「异文」并列标注，不作取舍。时刻中带「约」「×」者为史料未载精确分钟，仅据「凌晨五时」「晨曦初露」「天色微明」「上午9时许」等表述推定。音效为程序生成的环境氛围音，非史料录音。</p>
+    <p class="end-note">本作八幕依用户给定的八个节点展开，叙述、人名、番号、地名、器物、时刻与引语均取自上列公开史料及亲历者回忆；回忆录彼此出入处，以「异文」并列标注，不作取舍。考据题的干扰项同样取自史料，仅归属、时序或口径不同，选择不改变史实。时刻中带「约」「×」者为史料未载精确分钟，仅据「凌晨五时」「晨曦初露」「天色微明」「上午9时许」等表述推定。音效为程序生成的环境氛围音，非史料录音。</p>
   `;
   pushRecord();
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
@@ -565,6 +831,7 @@ function init() {
   els.continueBtn.addEventListener('click', () => { sfx('step'); advance(); });
   els.narrative.addEventListener('click', skipTyping);
   els.endingRestart.addEventListener('click', () => { sfx('click'); start(true); });
+  els.quiz.addEventListener('click', onQuizClick);
   els.notesToggle.addEventListener('click', () => {
     state.notesOpen = !state.notesOpen;
     els.notes.classList.toggle('show', state.notesOpen);

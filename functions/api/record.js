@@ -41,6 +41,10 @@ export async function onRequestPost({ request, env }) {
     event: String(body.event || '').slice(0, 16),
     chapters: Number(body.chapters) || 0,
     sources: Number(body.sources) || 0,
+    quiz: Number(body.quiz) || 0,
+    score: Number(body.score) || 0,
+    bestStreak: Number(body.bestStreak) || 0,
+    unlocked: Number(body.unlocked) || 0,
     finishedChapter: String(body.finishedChapter || '').slice(0, 40)
   };
 
