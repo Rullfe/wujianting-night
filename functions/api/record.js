@@ -38,12 +38,10 @@ export async function onRequestPost({ request, env }) {
   const entry = {
     id: crypto.randomUUID(),
     at: typeof body.at === 'string' ? body.at.slice(0, 40) : new Date().toISOString(),
-    clock: String(body.clock || '').slice(0, 16),
-    elapsed: Number(body.elapsed) || 0,
-    injury: Number(body.injury) || 0,
-    alert: Number(body.alert) || 0,
-    left: Array.isArray(body.left) ? body.left.slice(0, 8).map((x) => String(x).slice(0, 24)) : [],
-    choices: Array.isArray(body.choices) ? body.choices.slice(0, 8).map((x) => String(x).slice(0, 60)) : []
+    event: String(body.event || '').slice(0, 16),
+    chapters: Number(body.chapters) || 0,
+    sources: Number(body.sources) || 0,
+    finishedChapter: String(body.finishedChapter || '').slice(0, 40)
   };
 
   const list = await readAll(env);

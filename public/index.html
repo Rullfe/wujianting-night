@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e12">
-<meta name="description" content="五间厅之夜：八幕纪事体互动叙事，一九三六年十二月十二日凌晨的一段山路。">
-<title>五间厅之夜 · 八幕纪事</title>
+<meta name="description" content="五间厅之夜·史料纪事：一九三六年十二月十二日，华清池至骊山虎斑石的八幕史实复原，附亲历者引文与史料出处。">
+<title>五间厅之夜 · 史料纪事</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -15,46 +15,62 @@
 <!-- 启动幕 -->
 <section id="boot" class="boot">
   <div class="boot-inner">
-    <p class="boot-kicker">一九三六 · 十二月十二日</p>
+    <p class="boot-kicker">一九三六 · 十二月十二日 · 临潼</p>
     <h1>五间厅<br><em>之</em>夜</h1>
-    <p class="boot-sub">八幕纪事 · 从枪声到下山</p>
+    <p class="boot-sub">史料纪事 · 八幕 · 附出处</p>
     <div class="boot-rule"></div>
-    <p class="boot-desc">凌晨五时前后，大门方向枪声骤起。<br>这一夜，你只有很短的时间。</p>
+    <p class="boot-desc">凌晨五时，华清池大门方向枪声骤起。<br>此后四小时，从五间厅三号房到骊山虎斑石，<br>再到西安新城大楼东厢房。</p>
     <button id="bootNew" class="btn-primary">开始</button>
-    <button id="bootResume" class="btn-ghost" hidden>续上一夜</button>
-    <p class="boot-foot">选择只改变过程，不改变这一夜的去处。</p>
+    <button id="bootResume" class="btn-ghost" hidden>续读</button>
+    <p class="boot-foot">叙述、人名、地名、器物与引语均据公开史料；异文并列标注。</p>
   </div>
 </section>
 
 <!-- 状态栏 -->
 <header id="hud" class="hud" hidden>
   <div class="hud-top">
-    <div class="hud-clock"><span class="hud-cap">时刻</span><b id="clock">凌晨 05:00</b></div>
-    <span id="place" class="hud-place"></span>
+    <div class="hud-clock"><span class="hud-cap">时刻</span><b id="clock">05:00</b></div>
+    <button id="archiveBtn" class="sound" aria-expanded="false">档案</button>
     <button id="soundBtn" class="sound" aria-pressed="false">声 · 关</button>
   </div>
-  <div class="hud-bars">
-    <div class="bar-row"><span>伤势</span><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="barInjury" class="fill injury"></i></div></div>
-    <div class="bar-row"><span>搜山</span><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="barAlert" class="fill alert"></i></div></div>
-  </div>
-  <div id="pockets" class="pockets"></div>
+  <div class="hud-place"><span id="place"></span><span id="coord" class="hud-coord"></span></div>
   <div id="progress" class="progress" aria-label="章节进度"></div>
 </header>
+
+<!-- 档案浮层 -->
+<section id="archive" class="archive" hidden aria-label="史料档案">
+  <div class="archive-panel">
+    <div class="archive-head">
+      <p class="boot-kicker">史料档案</p>
+      <button id="archiveClose" class="close" aria-label="关闭档案">×</button>
+    </div>
+    <div id="archiveTabs" class="archive-tabs" role="tablist">
+      <button data-tab="timeline" role="tab">时间轴</button>
+      <button data-tab="people" role="tab">人物</button>
+      <button data-tab="places" role="tab">地点</button>
+      <button data-tab="objects" role="tab">器物</button>
+      <button data-tab="sources" role="tab">出处</button>
+    </div>
+    <div id="archiveBody" class="archive-body"></div>
+  </div>
+</section>
 
 <!-- 正文 -->
 <main id="stage" class="stage" hidden>
   <div class="chapter-head">
-    <span id="chapterNo" class="chapter-no"></span>
+    <div class="chapter-meta"><span id="chapterNo" class="chapter-no"></span><span id="chapterTime" class="chapter-time"></span></div>
     <h2 id="chapterTitle"></h2>
     <span id="sceneBadge" class="scene-badge"></span>
   </div>
+  <figure id="map" class="map" aria-label="骊山北坡位置示意"></figure>
   <div class="narrative-wrap">
     <p id="narrative" class="narrative" title="点击可跳过逐字显示"></p>
   </div>
-  <p id="echo" class="echo"></p>
-  <div id="options" class="options"></div>
+  <div id="quotes" class="quotes"></div>
+  <button id="notesToggle" class="notes-toggle" aria-expanded="false" hidden>史料注 · 展开</button>
+  <div id="notes" class="notes"></div>
   <button id="continueBtn" class="btn-continue" hidden>继续</button>
-  <p class="stage-foot">点击正文可跳过逐字显示</p>
+  <p class="stage-foot">点击正文可跳过逐字显示 · 编号对应史料索引</p>
 </main>
 
 <!-- 结算 -->

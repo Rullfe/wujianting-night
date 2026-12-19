@@ -1,273 +1,282 @@
-/* 《五间厅之夜》—— 八幕纪事体互动叙事
- * 纯原生 JS，无外部依赖，适配 Cloudflare Pages 静态托管 + Functions(/api/*)
+/* 《五间厅之夜》· 史料纪事
+ * 一九三六年十二月十二日，临潼华清池 → 骊山西绣岭 → 西安新城大楼
+ * 全部叙述取自公开史料与亲历者回忆，异文并存处逐条标注。
+ * 原生 JS，无框架、无外部资源；Cloudflare Pages 静态托管 + Functions(/api/*)
  */
 
-const SAVE_KEY = 'wujianting_night_save_v1';
+const SAVE_KEY = 'wujianting_night_save_v2';
 const SOUND_KEY = 'wujianting_night_sound_v1';
 const API_RECORD = '/api/record';
 
-/* ---------------- 状态 ---------------- */
+/* ---------------- 史料索引 ---------------- */
 
-function initialState() {
-  return {
-    minute: 0,            // 距凌晨 05:00 的分钟数
-    injury: 0,            // 腰脚伤势
-    alert: 10,            // 搜山强度 / 暴露度
-    items: ['睡衣', '绸袍'],
-    left: ['帽子', '皮包', '假牙'],
-    shoeLost: false,
-    flags: {},
-    history: [],
-    chapter: 0
-  };
-}
+const SOURCES = [
+  { id: 'S1', name: '《1936年12月12日 华清池里改变历史的枪声》', org: '人民网', year: '2016', url: 'https://m.people.cn/n4/2016/1212/c2771-8068873.html' },
+  { id: 'S2', name: '《史海：张学良警卫营长忆西安事变捉蒋过程》', org: '中国新闻网', year: '2008', url: 'https://www.chinanews.com.cn/cul/news/2008/01-13/1132421.shtml' },
+  { id: 'S3', name: '《揭秘西安事变前张学良等"捉蒋"方案形成始末》', org: '中国新闻网', year: '2014', url: 'https://www.chinanews.com.cn/mil/2014/01-23/5771391_3.shtml' },
+  { id: 'S4', name: '《白凤翔：从"西安事变"捉蒋到抗日殉国》', org: '中国军网', year: '', url: 'https://www.81.cn/yl_208589/16376427.html' },
+  { id: 'S5', name: '《西安半月记》', org: '蒋中正（日记）', year: '1937', url: 'https://news.sina.com.cn/c/2006-12-06/144511716692.shtml' },
+  { id: 'S6', name: '《文化纵横｜华清宫五间厅的前世今生》', org: '西安市地方志办公室', year: '', url: 'https://xadfz.xa.gov.cn/xadq/yxxa/2132314173748580353.html' },
+  { id: 'S7', name: '《西安事变旧址五间厅》', org: '陕西互联网+革命文物教育平台', year: '', url: 'http://www.sxgmww.com/show-3-287-1.html' },
+  { id: 'S8', name: '《卧虎石》', org: '百度百科', year: '', url: 'https://baike.baidu.com/item/%E5%8D%A7%E8%99%8E%E7%9F%B3/11004564' },
+  { id: 'S9', name: '《为什么有西安事变？张学良："实在是逼上梁山啊！"》', org: '澎湃新闻', year: '', url: 'https://www.thepaper.cn/newsDetail_forward_1914033' },
+  { id: 'S10', name: '《文汇记忆》', org: '文汇网', year: '2018', url: 'https://wenhui.whb.cn/zhuzhan/xinwen/20181212/228807.html' },
+  { id: 'S11', name: '《人物面对面：华清池抓蒋促抗日》', org: '金羊网·羊城晚报 / 新浪', year: '2005', url: 'https://news.sina.com.cn/o/2005-08-17/15516715988s.shtml' },
+  { id: 'S12', name: '《张学良警卫忆捉蒋细节》', org: '现代快报', year: '2009', url: 'http://odz.xdkb.net//old/html/2009-07/04/content_71065343.htm' },
+  { id: 'S13', name: '《我的祖父抗战骁将白凤翔》', org: '中国青年网', year: '2016', url: 'https://news.youth.cn/gn/201612/t20161206_8919745_1.htm' },
+  { id: 'S14', name: '《历史丰碑·事变回顾》', org: '腾讯新闻', year: '2026', url: 'https://news.qq.com/rain/a/20261212A03TGV00' },
+  { id: 'S15', name: '《风雨千秋——我的抗战、我的人生》(十) 亲历西安事变③', org: '天津台联·天津黄埔（吕瑞周回忆录）', year: '', url: 'https://mp.weixin.qq.com/s?__biz=Mzg3OTU1NDkzNA==&mid=2247492716&idx=8&sn=f709949f8a40c7cce76957d25fc4e4f4' },
+  { id: 'S16', name: '《回溯历史｜抗日十四年：西安事变(二)：骊山枪声骤响》', org: '江城党史（中共吉林市委党史研究室）', year: '2025', url: 'https://mp.weixin.qq.com/s?__biz=MzI3Mzc1NzQ1Ng==&mid=2247505603&idx=3&sn=0e17cf4615f72d30c56a6ee571ffa7fc' }
+];
+const srcById = (ids) => ids.map((i) => SOURCES.find((s) => s.id === i)).filter(Boolean);
 
-function clockOf(s) {
-  const h = 5 + Math.floor((s.minute) / 60);
-  const m = s.minute % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
+/* ---------------- 档案 ---------------- */
 
-function clampState(s) {
-  s.injury = Math.max(0, Math.min(100, s.injury));
-  s.alert = Math.max(0, Math.min(100, s.alert));
-  return s;
-}
+const PEOPLE = [
+  ['蒋介石', '国民政府军事委员会委员长；12月4日再抵西安，仍下榻华清池五间厅', 'S7'],
+  ['蒋孝镇', '蒋介石贴身侍卫、侄儿；背蒋上山，被俘后不肯说出方位，却朝山上斜乜一眼', 'S2'],
+  ['随员 / 侍卫官', '部分记述称枪响后由随员搀扶从卧室后窗跳出；孙铭九回忆则明确为蒋孝镇背负上山、避于山洞', 'S1'],
+  ['钱大钧', '侍从室第一处主任；华清池激战中胸部中弹重伤', 'S7'],
+  ['蒋孝先', '宪兵团团长、蒋介石之侄；混战中被击毙', 'S4'],
+  ['毛裕礼', '侍卫队长；院内战斗中被击毙', 'S11'],
+  ['张学良', '西北"剿匪"副总司令、东北军领袖；11日夜下达兵谏命令', 'S14'],
+  ['杨虎城', '西安绥靖公署主任、十七路军；同夜负责西安城内行动', 'S4'],
+  ['白凤翔', '骑兵第6师师长，临潼捉蒋行动总指挥', 'S4'],
+  ['刘桂五', '骑兵第6师团长，参与搜山', 'S4'],
+  ['孙铭九', '张学良卫队第二营营长，突击队指挥；进五间厅、搜山、背蒋下山', 'S2'],
+  ['王玉瓒', '卫队第一营营长，驻华清池，里应外合', 'S13'],
+  ['刘多荃', '第105师师长，兵谏总指挥；下令搜山，后赴骊山迎蒋下山', 'S13'],
+  ['陈思孝', '卫队二营八连班长；在半山腰先发现蒋介石藏身处', 'S2'],
+  ['王协一', '连长；与孙铭九匍匐摸进五间厅', 'S12'],
+  ['唐君尧 / 谭海', '押送蒋介石入城时同车人员（唐君尧在右、谭海在前座）', 'S2']
+];
 
-/* ---------------- 八幕剧本 ---------------- */
+const PLACES = [
+  ['华清池行辕', '临潼，骊山北麓；1936年10月22日设为行辕', 'S7'],
+  ['五间厅', '一排五间坐南面北砖木平房，始建于清光绪二十六年（1900），又名桐阴轩；三号房为蒋居室', 'S6'],
+  ['东侧后门', '五间厅靠东的后门，门锁着、仓促中找不到钥匙；另有记述称是单扇小门', 'S3'],
+  ['后山墙 / 贵妃池围墙', '墙内高外低，墙外为警卫方便挖有深沟', 'S3'],
+  ['骊山西北麓', '东北军沿此方向上山拉网搜查；西绣岭第三峰（玉蕊峰）山腰', 'S8'],
+  ['虎斑石（卧虎石）', '形似蹲卧老虎的巨型岩石，金黄色菌锈成虎斑纹；又称笏板石。34.361033, 109.215888', 'S8'],
+  ['兵谏亭', '虎斑石旁。初名正气亭，1946年改蒙难亭，1949年后改捉蒋亭，1986年12月定名兵谏亭。34.36077, 109.21593', 'S8'],
+  ['绥靖公署新城大楼', '西安城内；蒋介石被扣押在大楼内东厢房', 'S2']
+];
+
+const OBJECTS = [
+  ['古铜色绸袍 / 白色睡裤', '被发现时的衣着：光着头、光着脚，颤巍巍立在朔风之中', 'S2'],
+  ['军帽、皮包、假牙', '留在五间厅卧房。人民网作假牙落在床头桌上；亲历者回忆作假牙泡在杯子里（S15）', 'S1'],
+  ['上将军服、公文包、军帽', '留在五间厅卧房，未及穿戴；另有记述称衣架上挂着大衣', 'S9'],
+  ['一只鞋', '翻墙跌沟时跑丢；后山墙下发现一只鞋，成为搜山的直接线索', 'S3'],
+  ['白凤翔的狐皮大衣', '找到蒋介石后脱下披在其身上', 'S4'],
+  ['敞篷轿车 1577', '送蒋入城的车，车牌号1577；由多辆载东北军士兵的大卡车护送', 'S2']
+];
+
+const TIMELINE = [
+  { t: '12.11 22:00', label: '张学良召集王以哲、刘多荃、孙铭九等，下达兵谏部署；杨虎城同时在西安城内部署', ids: ['S16'] },
+  { t: '12.12 02:00', label: '白凤翔召集刘桂五、孙铭九在金家巷会合，赴灞桥东王协一连队集结', ids: ['S13'] },
+  { t: '约 04:00', label: '白凤翔、孙铭九率部抵华清池（另有记述作凌晨5时抵达）', ids: ['S13'] },
+  { t: '05:00', label: '华清池大门方向枪声骤起，偷袭转为强攻', ids: ['S16', 'S14'] },
+  { t: '其后不久', label: '蒋介石由后窗出，东侧后门上锁，翻后墙跌入墙外深沟，脊骨跌伤、脚破、失鞋', ids: ['S3'] },
+  { t: '晨曦初露', label: '东北军进五间厅：被褥尚温、衣帽假牙俱在；下令封锁全院并搜山', ids: ['S1'] },
+  { t: '约 08:00', label: '半山腰虎斑石岩隙发现蒋介石；天色微明', ids: ['S16', 'S2'] },
+  { t: '约 09:00', label: '押送到西安，扣于绥靖公署新城大楼东厢房；张学良曾令9时前必须找到', ids: ['S1', 'S4'] },
+  { t: '当日', label: '张、杨发出《对时局通电》（宥电），提出抗日救国八项主张', ids: ['S14'] }
+];
+
+/* ---------------- 八幕·史料正文 ---------------- */
 
 const CHAPTERS = [
   {
-    cn: '其一', title: '被枪声惊醒', place: '五间厅 · 卧房',
-    scene: 'gun',
-    text: (s) =>
-`凌晨五时前后，大门方向骤然炸开一阵枪声。
+    cn: '其一', time: '05:00', title: '被枪声惊醒',
+    place: '华清池行辕 · 五间厅三号房', coord: '骊山北麓 · 临潼',
+    scene: 'gun', mark: 0,
+    text:
+`一九三六年十二月十二日，凌晨五时许。
 
-你从睡梦中惊起，窗外天色仍墨黑。侍卫推门进来，声音压得极低：反动军已经发动，前院交上了火。
+华清池行辕大门方向骤然枪声大作：东北军卫队营抵达，门卫拦车并开枪，袭击随即转为强攻。二道门前火力甚猛，侍卫与宪兵凭门窗抵抗。
 
-仓促之间，来不及穿戴整齐。身上只有睡衣，随手抓过一件绸袍；帽子、皮包、假牙，都还搁在房内原处。`,
-    options: [
-      {
-        label: '抓过绸袍，随侍卫就走',
-        hint: '最快，但把随身物件留在了房里',
-        echo: '你没回头看一眼桌上那些东西。门在身后合上。',
-        apply: (s) => { s.minute += 2; s.alert += 4; s.flags.rushed = true; }
-      },
-      {
-        label: '摸黑取回帽子、皮包与假牙',
-        hint: '从容些，却多耗片刻',
-        echo: '你把三样东西一一收进怀里，指尖还在发凉。枪声更密了。',
-        apply: (s) => {
-          s.minute += 5; s.alert += 12;
-          s.items.push('帽子', '皮包', '假牙'); s.left = [];
-          s.flags.dressed = true;
-        }
-      },
-      {
-        label: '先命侍卫探明枪声来路',
-        hint: '弄清局势，再决定走哪一侧',
-        echo: '侍卫回报：大门与院墙外都有动静，东侧尚静。',
-        apply: (s) => { s.minute += 6; s.alert += 2; s.flags.probe = true; }
-      }
+五间厅三号房内，蒋介石被枪声惊醒。据孙铭九等当事人回忆，他一时不知突袭华清池行辕的是哪支部队——最担心的是红军发动袭击。
+
+仓促之间来不及穿戴整齐：身上只着睡衣，外披一件古铜色绸袍。军帽、皮包、上将军服与那副形影不离的假牙，都留在了房内。`,
+    quotes: [
+      { who: '《西安半月记》· 十二月十一日', text: '早起在院中散步，见骊山上有二人，向余对立者约十分钟，心颇异之。', ids: ['S5'] }
+    ],
+    notes: [
+      { tag: '时刻', text: '多数记述作「凌晨5时」；白凤翔家述回忆作「清晨4点多」抵达华清池。此处取通行记述。', ids: ['S1', 'S13', 'S14'] },
+      { tag: '行辕', text: '五间厅为一排五间坐南面北的砖木平房，建于1900年，又名桐阴轩；1936年12月4日蒋介石再到西安，仍下榻于此。', ids: ['S6', 'S7'] },
+      { tag: '遗物', text: '人民网引述：帽子、皮包都在，假牙落在床头桌上；另有亲历者回忆称假牙泡在杯子里、黑斗篷挂在衣架上。', ids: ['S1', 'S15'] },
+      { tag: '异文', text: '跳窗时的搀扶者，人民网引述只作「在随员的搀扶下，从房间后窗跳出」；孙铭九回忆则明确是蒋孝镇背着他上山，避于山洞之中。', ids: ['S1', 'S2'] }
     ]
   },
   {
-    cn: '其二', title: '从住处向外突围', place: '五间厅 · 东侧后门',
-    scene: 'door',
-    text: (s) =>
-`你先往五间厅东侧后门跑。
+    cn: '其二', time: '05:0×', title: '从住处向外突围',
+    place: '五间厅 · 东侧后门 → 后山墙', coord: '环园 · 贵妃池一带',
+    scene: 'door', mark: 1,
+    text:
+`枪响后，蒋介石由卧室后窗跳出，往五间厅靠东的单扇小门跑。
 
-夜风灌进廊下，侍卫在前头摸到门边——后门上着锁，铜锁纹丝不动，硬撬的声响在夜里格外刺耳。
+那道后门上着锁，仓促中找不到钥匙。随行侍卫推着他改从后墙翻越——墙内高、外低，墙外是黑沉沉的乱草沟。
 
-墙不高，墙外是黑沉沉的乱草沟。侍卫蹲下身，搭成人梯。`,
-    options: [
-      {
-        label: '踩着侍卫肩背翻越后墙',
-        hint: '史实路径，立刻脱出院墙',
-        echo: '手掌撑上墙头，砖屑落进领口。你翻了过去。',
-        apply: (s) => { s.minute += 3; s.injury += 4; s.alert += 2; s.flags.wall = true; }
-      },
-      {
-        label: '再试一次撬锁，从门走',
-        hint: '多耗时间，锁仍不开',
-        echo: '锁鼻崩了一下，门依旧不开。只好仍旧翻墙。',
-        apply: (s) => { s.minute += 6; s.alert += 10; s.flags.wall = true; }
-      },
-      {
-        label: '折回前厅另寻旁门',
-        hint: '绕远，且离枪声更近',
-        echo: '廊角有火光晃动。你退回东侧，还是翻了墙。',
-        apply: (s) => { s.minute += 8; s.alert += 16; s.injury += 2; s.flags.wall = true; }
-      }
+孙铭九绕过二道门前密集的弹雨，与连长王协一匍匐摸进五间厅时，床旁那扇窗还开着。`,
+    quotes: [
+      { who: '中新网《揭秘西安事变前张学良等"捉蒋"方案形成始末》', text: '蒋孝镇拉着蒋介石往后山墙门口跑，见门锁着，推着蒋介石从墙上跳过去，往骊山上跑。', ids: ['S3'] }
+    ],
+    notes: [
+      { tag: '路径', text: '「后窗 → 东侧后门（锁）→ 翻后墙」为多份记述共有的路径；另有回忆作「翻越贵妃池的围墙，遁匿于贵妃池后的骊山」。', ids: ['S3', 'S15'] },
+      { tag: '现场', text: '亲历者回忆五间厅内「小皮箱翻了，沙发也倒了，东西摔在地上」，士兵还敲墙查夹墙。', ids: ['S11'] },
+      { tag: '战况', text: '蒋介石侍从室主任钱大钧胸部中弹重伤；宪兵团团长蒋孝先、侍卫队长毛裕礼在混战中被击毙。', ids: ['S16', 'S11'] }
     ]
   },
   {
-    cn: '其三', title: '跌落墙外沟壑', place: '后墙外 · 乱草沟',
-    scene: 'fall',
-    text: (s) =>
-`墙外没有路。
+    cn: '其三', time: '05:1×', title: '跌落墙外沟壑',
+    place: '后墙外 · 乱草深沟', coord: '院内高 / 墙外低',
+    scene: 'fall', mark: 2,
+    text:
+`一落地便出了事。
 
-黑暗里脚下踩空，人顺着斜坡滚进墙外乱草沟。腰撞在石上，脚踝一拧；一只鞋陷进草泥里，没摸着。
+院墙内高外低，黑暗里看不清路，蒋介石跌进围墙外的乱草沟中：脊骨跌坏，脚也碰破，一只鞋跑丢。
 
-侍卫压低嗓子唤你。远处院内的喊声正一层层往外墙漫过来。`,
-    options: [
-      {
-        label: '让侍卫背起，立刻离开沟底',
-        hint: '不再找鞋，抢时间',
-        echo: '你伏上侍卫的背。那只鞋留在了沟里的乱草中。',
-        apply: (s) => { s.minute += 4; s.injury += 18; s.shoeLost = true; s.alert += 2; }
-      },
-      {
-        label: '先摸找掉的那只鞋',
-        hint: '耽误片刻，沟上已有脚步',
-        echo: '鞋摸回来了，草叶上却多了一串踩过的痕。',
-        apply: (s) => { s.minute += 8; s.injury += 14; s.alert += 12; s.flags.shoeBack = true; }
-      },
-      {
-        label: '在沟底屏息片刻，辨清方向',
-        hint: '稳住呼吸，腰伤更明显了',
-        echo: '北面是山，坡上有乱石。你听清了追兵还在院内。',
-        apply: (s) => { s.minute += 6; s.injury += 22; s.alert -= 6; s.shoeLost = true; s.flags.listened = true; }
-      }
+蒋孝镇脱下自己的鞋给他穿上。蒋介石说两个人目标大，分开跑为好；蒋孝镇随后跑进一片荆棘地，两脚扎得钻心疼。
+
+那只遗落的鞋，后来成了搜山最直接的线索——一名卫士向后山墙下报告：「发现一只鞋。」`,
+    quotes: [
+      { who: '中新网引述', text: '院墙内高外低，蒋介石一落地，脊骨跌坏了，脚也碰破了，鞋也跑丢了。', ids: ['S3'] },
+      { who: '卫士报告', text: '在后山墙下发现一只鞋。', ids: ['S3'] }
+    ],
+    notes: [
+      { tag: '伤势', text: '各本均记脊椎／脊背跌伤、脚部碰破；人民网引华清池研究者称「掉进围墙外的乱草沟中，脊椎还跌伤了」。', ids: ['S1', 'S3', 'S9'] },
+      { tag: '异文', text: '蒋孝镇脱鞋相让、两人分开跑的细节见中新网记述；孙铭九回忆则称是蒋孝镇一路把蒋背上山，避于山洞之中。', ids: ['S3', 'S2'] },
+      { tag: '线索', text: '白凤翔正在审问钱大钧时，士兵报告在华清池外发现蒋介石的一只鞋，随即命刘桂五、孙铭九、王玉瓒率兵搜山。', ids: ['S4'] }
     ]
   },
   {
-    cn: '其四', title: '往后山北坡攀爬', place: '骊山 · 北坡',
-    scene: 'climb',
-    text: (s) =>
-`由贴身侍卫搀扶、轮换背负，沿乱石与荆棘的山坡往上。
+    cn: '其四', time: '05:2×', title: '往后山北坡攀爬',
+    place: '骊山 · 西北麓北坡', coord: '西绣岭第三峰（玉蕊峰）',
+    scene: 'climb', mark: 3,
+    text:
+`不敢走大路。
 
-不敢走大路。山路碎石打滑，荆棘划过绸袍；腰痛一阵紧似一阵，脚上${s.shoeLost ? '少了一只鞋' : '也磨得发木'}。
+由贴身侍卫搀扶、轮换背负，沿乱石、枯草与荆棘的坡面向上。亲历者记：「山上满是乱石、枯草和树杈子，但大家全然不顾荆棘扎手、坡陡难爬。」
 
-半山腰有块大石，石旁一道夹缝，缝外是没膝的乱草。`,
-    options: [
-      {
-        label: '贴乱石荆棘，侍卫搀扶着上',
-        hint: '慢而隐蔽，腰脚更吃力',
-        echo: '一路不敢出声。到半山腰时，喘声已经压不住了。',
-        apply: (s) => { s.minute += 18; s.injury += 16; s.alert += 2; s.flags.slope = true; }
-      },
-      {
-        label: '取大路快步上山',
-        hint: '省些气力，却把行迹留在明处',
-        echo: '路是好走，可坡下很快亮起了几束手电光。',
-        apply: (s) => { s.minute += 10; s.injury += 8; s.alert += 22; s.flags.road = true; }
-      },
-      {
-        label: '命一名侍卫分头引开追兵',
-        hint: '山上安静，但少了一个人',
-        echo: '那名侍卫往东坡去了。此后很久没有他的消息。',
-        apply: (s) => { s.minute += 16; s.injury += 14; s.alert -= 12; s.flags.decoy = true; }
-      }
+卫队第一营从左侧上山，第二营从右侧上山，开始拉网式搜查——被搜的一方与搜山的一方，几乎在同一片坡面上移动。
+
+此时天未放亮，寒风瑟瑟。蒋介石后来在《西安半月记》里写，藏身处上方曾有枪弹连发。`,
+    quotes: [
+      { who: '卫队一营亲历者回忆', text: '山上满是乱石、枯草和树杈子，但大家全然不顾荆棘扎手、坡陡难爬。', ids: ['S15'] },
+      { who: '蒋介石回忆（卧虎石条引）', text: '手枪与轻机枪自巅上向余身上连发。', ids: ['S8'] }
+    ],
+    notes: [
+      { tag: '地形', text: '虎斑石位于骊山西绣岭（第三峰、玉蕊峰）山腰东北方向，华清池之上；当年上山基本是一条脚踩出来的小径。', ids: ['S8', 'S1'] },
+      { tag: '部署', text: '东北军沿骊山西北麓搜山，严格规定绝对不许伤害蒋介石；「谁活捉蒋介石，赏钱一万元」。', ids: ['S2', 'S13'] },
+      { tag: '时限', text: '白凤翔电话报告「蒋介石还没捉到」，张学良指示：9点钟以前找不到委员长，提头来见我。', ids: ['S4', 'S13'] }
     ]
   },
   {
-    cn: '其五', title: '隐蔽躲藏', place: '半山腰 · 巨石旁',
-    scene: 'hide',
-    text: (s) =>
-`爬到半山腰，天仍没有亮。
+    cn: '其五', time: '天明前', title: '隐蔽躲藏',
+    place: '半山腰 · 虎斑石岩隙', coord: '34.361033, 109.215888',
+    scene: 'hide', mark: 4,
+    text:
+`爬到半山腰，蜷进虎斑石旁的岩隙。
 
-你蜷缩进巨石旁的岩石缝隙，身前拉过乱草遮住。石面冰凉，贴着腰伤那一侧。
+此石形似蹲卧老虎，表面因金黄色菌锈形成虎斑纹，故又名卧虎石；近观如臣子朝王所执的象牙笏板，也称笏板石。两块巨石之间有两三尺宽的窄缝，缝外是没膝的乱草。
 
-侍卫伏在几步外的草里。山下传来零落的口令声，间或有手电光扫过坡面，一寸一寸往上挪。`,
-    options: [
-      {
-        label: '缩进大石夹缝最深处',
-        hint: '藏得最严，也最不易动',
-        echo: '你把自己折进石缝里，几乎转不了身。',
-        apply: (s) => { s.minute += 20; s.injury += 10; s.alert += 4; s.flags.deepCrevice = true; }
-      },
-      {
-        label: '改伏在夹缝外的乱草丛',
-        hint: '留点余地，但草叶会动',
-        echo: '草叶贴着脸。每一次呼吸都得放得极轻。',
-        apply: (s) => { s.minute += 20; s.injury += 6; s.alert += 8; s.flags.grass = true; }
-      },
-      {
-        label: '命侍卫散开卧倒，谁也不抬头',
-        hint: '压低所有动静',
-        echo: '几道黑影各自伏下。坡上像是什么都没有。',
-        apply: (s) => { s.minute += 22; s.alert -= 8; s.injury += 8; s.flags.calm = true; }
-      }
+孙铭九赶到时，见到蒋介石从一山洞里出来，正扶着洞口的岩石站着：光着脚，光着头，上身穿一件古铜色绸袍，下身穿一件白色睡裤，颤巍巍立在朔风之中。此时天色微明。`,
+    quotes: [
+      { who: '孙铭九回忆', text: '蒋介石光着脚，光着头，上身穿一件古铜色绸袍，下身穿一件白色睡裤，颤巍巍立在朔风之中。', ids: ['S2', 'S10'] }
+    ],
+    notes: [
+      { tag: '藏身', text: '人民网实地寻访：兵谏亭旁裸露的虎斑石，两块巨石之间有两三尺宽的窄缝，正是当年藏身之处。', ids: ['S1'] },
+      { tag: '亭名沿革', text: '旁建钢筋水泥亭初名「正气亭」，1946年胡宗南重修改名「蒙难亭」；1949年后改「捉蒋亭」，1986年12月定名「兵谏亭」。', ids: ['S8', 'S1'] },
+      { tag: '异文', text: '藏身位置有「山洞」「岩隙／石缝」「乱草丛中的洞口」「卧牛石旁夹缝」等表述，指向同一处虎斑石一带。', ids: ['S1', 'S2', 'S4', 'S8'] }
     ]
   },
   {
-    cn: '其六', title: '房间被发现异常', place: '五间厅 · 卧房（另一视角）',
-    scene: 'enemy',
-    interp: true,
-    text: (s) => {
-      const left = s.left.length
-        ? `桌上${s.left.join('、')}都还在原处`
-        : '桌面已空，只余被褥掀开的一角';
-      return `镜头回到五间厅。
+    cn: '其六', time: '晨曦初露', title: '房间被发现异常',
+    place: '五间厅 · 三号房（同一时刻，另一视角）', coord: '插叙 · 倒叙视角',
+    scene: 'enemy', mark: 5, interp: true,
+    text:
+`镜头回到五间厅。
 
-反动军冲进卧室，枪托挑开帐子——被褥尚有余温。${left}。
+孙铭九、王协一闯入卧室：人去房空。桌上放着军帽、皮包与假牙，床旁一扇窗开着；孙铭九伸手一摸被褥，还是温暖的。
 
-带队的人伸手探了探褥子，回身只说了一句：人没跑远。
+白凤翔改道从假山石小道摸进五间厅，所见相同——衣帽、假牙都在，被窝尚有余热。判断一致：人没跑远。
 
-院门、山口、各条大路随即全面封锁。成队的士兵打着手电，开始一层层搜山。`;
-    },
-    options: [],
-    onEnter: (s) => { s.minute += 12; s.alert += s.left.length ? 30 : 22; }
-  },
-  {
-    cn: '其七', title: '暴露被发现', place: '半山腰 · 大石夹缝',
-    scene: 'found',
-    text: (s) => {
-      const decoy = s.flags.decoy
-        ? '先前分头走的那名侍卫被押了上来，站在坡边不肯抬头，可视线总往大石这一侧偏。'
-        : '被俘的侍卫被押在坡边，神色仓皇，视线不住地往大石这一侧偏。';
-      return `${decoy}
-
-搜山的士兵顺着那道视线停下来。手电光贴着草面压过来，照到石缝口的绸袍一角。
-
-脚步围拢。有人低声喊：在这里。`;
-    },
-    options: [
-      {
-        label: '屏住呼吸，一动不动',
-        hint: '最后一段静止',
-        echo: '光柱停在石缝里，再没有移开。',
-        apply: (s) => { s.minute += 5; s.alert += 8; s.flags.silent = true; }
-      },
-      {
-        label: '低声示意侍卫别抬头',
-        hint: '来不及了',
-        echo: '话音未落，几支枪口已经对准了夹缝。',
-        apply: (s) => { s.minute += 5; s.alert += 6; s.flags.whisper = true; }
-      },
-      {
-        label: '先出声喝问：谁让你们搜山',
-        hint: '把最后一点架子撑住',
-        echo: '草丛被拨开。士兵上前，一边一个架住了胳膊。',
-        apply: (s) => { s.minute += 4; s.alert += 4; s.flags.spoke = true; }
-      }
+院内先搜索，随后封锁院门、山口与各条大路。刘多荃下令「搜山」；刘桂五、孙铭九、王玉瓒率兵上山。晨曦初露，天已放亮。`,
+    quotes: [
+      { who: '孙铭九', text: '被窝是热的，他跑不远！肯定在后山！搜！', ids: ['S16'] },
+      { who: '中国军网《白凤翔》', text: '他伸手摸了摸蒋介石睡过觉的被窝，尚有余热，判断蒋介石不会走得太远，即命令士兵在院内各处搜索。', ids: ['S4'] }
+    ],
+    notes: [
+      { tag: '时序', text: '本幕为倒叙：卧房被发现与山上躲藏几乎同时发生，史料多按「冲进卧室 → 发现一只鞋 → 搜山 → 半山腰发现」顺序叙述。', ids: ['S1', 'S3', 'S13'] },
+      { tag: '遗物清单', text: '军帽、皮包、假牙（一说泡在杯中）、上将军服、公文包；另在五间厅发现蒋介石致邵力子函，嘱《大公报》发表人事安排。', ids: ['S1', 'S7', 'S9'] },
+      { tag: '报告', text: '兵谏总指挥刘多荃向张、杨报告蒋介石逃跑；张学良十分焦急，要求扩大搜索范围并截断一切出路。', ids: ['S11'] }
     ]
   },
   {
-    cn: '其八', title: '被架下山带走', place: '骊山 · 北坡下山道',
-    scene: 'down',
-    text: (s) =>
-`你以腰痛为由不肯快走，又说要见军长。
+    cn: '其七', time: '约 08:00', title: '暴露被发现',
+    place: '半山腰 · 大石夹缝', coord: '虎斑石 · 兵谏亭旁',
+    scene: 'found', mark: 6,
+    text:
+`在半山腰，卫队二营八连班长陈思孝抓住一名蒋介石侍卫。
 
-士兵没有争辩，只一边一个搀住胳膊，后面有人轻轻拥推。石阶顺着北坡往下，天边刚泛起一点灰白。
+那侍卫在寒风中哆嗦着，不肯讲出蒋介石在哪里。事后才知，此人是贴身侍卫、侄儿蒋孝镇。孙铭九用手枪对着他的脑袋逼问，他仍不肯讲，却无意朝山上斜乜了一眼。
 
-${s.shoeLost ? '脚上少了一只鞋，踩在碎石上时格外硌。' : '两只鞋都还在，步子却一样沉。'}回头看，半山腰那块大石已经隐进乱草里。`,
-    options: [
-      {
-        label: '下山',
-        hint: '这一夜到此为止',
-        echo: '山下有车灯亮着。',
-        apply: (s) => { s.minute += 12; s.injury += 6; }
-      }
+孙铭九敏锐察觉，指挥士兵朝那道视线所瞟的方向追索。没多久，陈思孝在前面大喊：「报告营长，委员长在这里呢！在这里呢！」
+
+士兵围拢。蒋介石先问「你们是哪里来的」，听答「是东北军」后松了一口气，随即说：「哦，你是孙营长，孙铭九。」`,
+    quotes: [
+      { who: '孙铭九回忆', text: '蒋孝镇虽仍不肯讲，但无意朝山上斜乜了一眼。孙铭九敏锐地察觉，就指挥士兵朝他眼睛所瞟的方向追索。', ids: ['S2', 'S12'] },
+      { who: '蒋介石', text: '哦，你是孙营长，孙铭九。……有人向我报告过。……你是好青年！', ids: ['S2'] },
+      { who: '孙铭九', text: '是张副司令命令我们来保护委员长的，请委员长进城，领导我们抗日，打回东北去！', ids: ['S2'] }
+    ],
+    notes: [
+      { tag: '时刻', text: '党史记述作「上午8时左右」，另有「天刚放亮」「天色微明」「此时天已放亮」等表述；9时前须找到的军令可视为时间上界。', ids: ['S16', 'S2', 'S9'] },
+      { tag: '发现者', text: '陈思孝（二营八连班长）先喊出「委员长在这里」；卫队一营亲历者则记为「一排的刘班长大喊」。', ids: ['S2', 'S15'] },
+      { tag: '异文', text: '藏身状态另有记述：中新网作「在乱草丛中的一个洞口里找到了吓得缩成一团的蒋介石」，与「扶着洞口岩石站着」为不同笔法。', ids: ['S3', 'S2'] },
+      { tag: '对话', text: '「余即蒋委员长，尔等不得无礼。如尔等以余为俘虏，即可将余立即枪杀，但不得稍加侮辱。」见华清池文化研究所记述。', ids: ['S1'] }
+    ]
+  },
+  {
+    cn: '其八', time: '约 09:00', title: '被架下山带走',
+    place: '骊山北坡下山道 → 西安', coord: '绥靖公署新城大楼',
+    scene: 'down', mark: 7,
+    text:
+`蒋介石仍坐在大石上，说「把张少帅叫来，我就下山」；孙铭九请他下山，他答：「我腰痛不能走！」并要求派一匹马。
+
+「这里没有马，」孙铭九说，「不过我可以背你下山。」他在蒋面前蹲下；蒋犹豫一会，吃力地趴在这位年轻军官背上。另一份亲历者回忆则是刘多荃一声令下「抬！」，士兵们把人架下骊山。
+
+山下等仆人送来鞋子，白凤翔把狐皮大衣披在他身上。敞篷轿车车牌「1577」，由多辆载东北军士兵的大卡车护送，直奔绥靖公署新城大楼——蒋介石被扣押在大楼内东厢房。当日上午9时许，押送到西安。
+
+同日，张学良、杨虎城发出《对时局通电》，提出抗日救国八项主张。`,
+    quotes: [
+      { who: '蒋介石 / 孙铭九', text: '「我腰痛不能走！」——「这里没有马，不过我可以背你下山。」', ids: ['S2', 'S10'] },
+      { who: '蒋介石', text: '余即蒋委员长，尔等不得无礼。如尔等以余为俘虏，即可将余立即枪杀，但不得稍加侮辱。', ids: ['S1'] },
+      { who: '刘多荃（亲历者回忆）', text: '此时，时间紧迫不能耽搁了，刘师长果断地命令「抬！」', ids: ['S15'] }
+    ],
+    notes: [
+      { tag: '异文', text: '下山方式并存三说：孙铭九背下山、士兵「抬」架下山、被两名士兵架着；此处并列呈现，不择一为真。', ids: ['S2', 'S15', 'S12'] },
+      { tag: '抗拒', text: '「我腰痛不能走」「把张少帅叫来，我就下山」「你是同志，就开枪把我打死算了」均见孙铭九回忆；另有「找你们副司令来！」「叛逆狂谬至此！」等语。', ids: ['S2', 'S1'] },
+      { tag: '入城', text: '车上孙铭九坐左、唐君尧坐右，前座为司机与副官长谭海；扣于新城大楼内东厢房。', ids: ['S2'] },
+      { tag: '后续', text: '12月25日张学良护送蒋介石离陕，事变和平落幕；1937年9月抗日民族统一战线形成。', ids: ['S14'] }
     ]
   }
 ];
 
-/* ---------------- 音效（Web Audio 合成，无外部资源） ---------------- */
+/* ---------------- 状态 ---------------- */
+
+function initialState() {
+  return { chapter: 0, notesOpen: false, read: [] };
+}
+let state = initialState();
+let typingTimer = null;
+let typedFull = '';
+let awaitingContinue = false;
+let archiveTab = 'timeline';
 
 let audioCtx = null;
 let soundOn = localStorage.getItem(SOUND_KEY) === '1';
+
+/* ---------------- 音效（氛围合成音，非史料） ---------------- */
 
 function ensureAudio() {
   if (!audioCtx) {
@@ -277,7 +286,6 @@ function ensureAudio() {
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   return audioCtx;
 }
-
 function noiseBurst(dur, gain, freq) {
   const ctx = ensureAudio();
   if (!ctx) return;
@@ -293,56 +301,104 @@ function noiseBurst(dur, gain, freq) {
   src.connect(filt).connect(g).connect(ctx.destination);
   src.start();
 }
-
 function sfx(kind) {
   if (!soundOn) return;
   try {
-    if (kind === 'gun') { noiseBurst(0.32, 0.22, 1400); setTimeout(() => noiseBurst(0.22, 0.12, 900), 160); }
-    else if (kind === 'fall') noiseBurst(0.5, 0.14, 320);
-    else if (kind === 'wind') noiseBurst(1.6, 0.035, 260);
-    else if (kind === 'step') noiseBurst(0.09, 0.05, 420);
-    else if (kind === 'click') noiseBurst(0.05, 0.035, 1800);
-  } catch (e) { /* 音频不可用时静默降级 */ }
+    if (kind === 'gun') { noiseBurst(0.3, 0.2, 1400); setTimeout(() => noiseBurst(0.2, 0.1, 900), 160); }
+    else if (kind === 'fall') noiseBurst(0.5, 0.13, 320);
+    else if (kind === 'wind') noiseBurst(1.6, 0.03, 260);
+    else if (kind === 'step') noiseBurst(0.09, 0.045, 420);
+    else if (kind === 'click') noiseBurst(0.05, 0.03, 1800);
+  } catch (e) { /* 静默降级 */ }
 }
 
 /* ---------------- DOM ---------------- */
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-['boot', 'bootNew', 'bootResume', 'hud', 'clock', 'place', 'barInjury', 'barAlert',
- 'pockets', 'progress', 'stage', 'chapterNo', 'chapterTitle', 'sceneBadge',
- 'narrative', 'options', 'continueBtn', 'echo', 'soundBtn', 'ending', 'endingBody',
- 'endingRestart'].forEach((k) => { els[k] = $(k); });
+['boot', 'bootNew', 'bootResume', 'hud', 'clock', 'place', 'coord', 'progress',
+ 'archiveBtn', 'archive', 'archiveClose', 'archiveTabs', 'archiveBody',
+ 'stage', 'chapterNo', 'chapterTime', 'chapterTitle', 'sceneBadge', 'map',
+ 'narrative', 'quotes', 'notesToggle', 'notes', 'continueBtn', 'soundBtn',
+ 'ending', 'endingBody', 'endingRestart'].forEach((k) => { els[k] = $(k); });
 
-let state = initialState();
-let typingTimer = null;
-let typedFull = '';
-let awaitingContinue = false;
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function srcChips(ids) {
+  return srcById(ids || []).map((s) =>
+    `<a class="chip" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.org)} ${escapeHtml(s.name)}">${s.id}</a>`).join('');
+}
+
+/* ---------------- 骊山剖面示意图（按真实地名标注） ---------------- */
+
+const MAP_MARKS = [
+  { x: 30, y: 126, label: '五间厅' },
+  { x: 62, y: 118, label: '后墙·沟' },
+  { x: 96, y: 100, label: '北坡' },
+  { x: 143, y: 84, label: '攀爬' },
+  { x: 190, y: 66, label: '虎斑石' },
+  { x: 232, y: 62, label: '卧房' },
+  { x: 190, y: 66, label: '被发现' },
+  { x: 286, y: 126, label: '新城大楼' }
+];
+
+function renderMap() {
+  const now = CHAPTERS[state.chapter].mark;
+  const pts = MAP_MARKS.map((m, i) =>
+    `<g class="mk ${i === now ? 'now' : ''} ${i < now ? 'past' : ''}" transform="translate(${m.x},${m.y})">
+       <circle class="mk-ring" r="${i === now ? 7 : 3.2}"/><circle class="mk-dot" r="2"/>
+     </g>`).join('');
+  els.map.innerHTML = `
+  <svg viewBox="0 0 320 152" role="img" aria-label="骊山北坡示意：五间厅、后墙沟壑、虎斑石、西安方向">
+    <defs>
+      <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2a3440"/><stop offset="1" stop-color="#131a23"/>
+      </linearGradient>
+    </defs>
+    <path class="hill-fill" d="M0,140 L26,136 L64,120 L104,98 L146,78 L186,60 L214,54 L246,66 L282,96 L320,140 Z" fill="url(#hill)"/>
+    <path class="hill-line" d="M0,140 L26,136 L64,120 L104,98 L146,78 L186,60 L214,54 L246,66 L282,96 L320,140"/>
+    <path class="hill-line soft" d="M8,140 L60,130 L120,112 L180,90 L240,84 L312,138"/>
+    <path class="route" d="M30,126 L62,118 L96,100 L143,84 L190,66"/>
+    <path class="route dash" d="M190,66 L286,126"/>
+    ${pts}
+    <text x="8" y="150" class="map-cap">华清池 · 骊山北麓</text>
+    <text x="312" y="150" text-anchor="end" class="map-cap">西安方向</text>
+  </svg>`;
+}
 
 /* ---------------- 渲染 ---------------- */
 
 function renderHud() {
-  els.clock.textContent = `凌晨 ${clockOf(state)}`;
-  els.place.textContent = CHAPTERS[state.chapter].place;
-  els.barInjury.style.width = state.injury + '%';
-  els.barAlert.style.width = state.alert + '%';
-  els.barInjury.parentNode.setAttribute('aria-valuenow', state.injury);
-  els.barAlert.parentNode.setAttribute('aria-valuenow', state.alert);
-
-  const carried = state.items.join(' · ') || '无';
-  const lost = state.left.slice();
-  if (state.shoeLost) lost.push('一只鞋（沟中）');
-  els.pockets.innerHTML = `<span class="pk-label">随身</span>${escapeHtml(carried)}` +
-    (lost.length ? `<span class="pk-sep">／</span><span class="pk-label pk-dim">遗落</span><span class="pk-dim">${escapeHtml(lost.join('、'))}</span>` : '');
-
+  const ch = CHAPTERS[state.chapter];
+  els.clock.textContent = ch.time;
+  els.place.textContent = ch.place;
+  els.coord.textContent = ch.coord;
   els.progress.innerHTML = CHAPTERS.map((c, i) =>
     `<i class="dot ${i < state.chapter ? 'done' : ''} ${i === state.chapter ? 'now' : ''}" title="${c.cn} ${c.title}"></i>`
   ).join('');
 }
 
-function escapeHtml(t) {
-  return String(t).replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function renderQuotes(ch) {
+  els.quotes.innerHTML = ch.quotes.map((q) => `
+    <blockquote class="quote">
+      <p>${escapeHtml(q.text)}</p>
+      <cite>${escapeHtml(q.who)} ${srcChips(q.ids)}</cite>
+    </blockquote>`).join('');
+}
+
+function renderNotes(ch) {
+  els.notes.innerHTML = `<div class="notes-inner">
+    <p class="notes-lead">本幕史料出处与异文并存说明 · ${ch.notes.length} 条</p>
+    ${ch.notes.map((n) => `
+      <div class="note">
+        <span class="note-tag">${escapeHtml(n.tag)}</span>
+        <p>${escapeHtml(n.text)}</p>
+        <div class="note-src">${srcChips(n.ids)}</div>
+      </div>`).join('')}
+    <p class="notes-foot">编号对应页末「史料索引」；异文处并列呈现，不择一为真。</p>
+  </div>`;
 }
 
 function typeText(text) {
@@ -354,10 +410,13 @@ function typeText(text) {
   typingTimer = setInterval(() => {
     i = Math.min(text.length, i + 2);
     els.narrative.textContent = text.slice(0, i);
-    if (i >= text.length) { clearInterval(typingTimer); els.narrative.classList.remove('typing'); revealAfterTyping(); }
+    if (i >= text.length) {
+      clearInterval(typingTimer); typingTimer = null;
+      els.narrative.classList.remove('typing');
+      revealAfterTyping();
+    }
   }, 18);
 }
-
 function skipTyping() {
   if (!typingTimer) return;
   clearInterval(typingTimer); typingTimer = null;
@@ -365,59 +424,34 @@ function skipTyping() {
   els.narrative.classList.remove('typing');
   revealAfterTyping();
 }
-
 function revealAfterTyping() {
   awaitingContinue = false;
-  els.options.innerHTML = '';
-  els.echo.textContent = '';
-  els.echo.classList.remove('show');
-  els.continueBtn.hidden = true;
-  const ch = CHAPTERS[state.chapter];
-  if (ch.options.length === 0) {
-    els.continueBtn.textContent = ch.interp ? '回到山上' : '继续';
-    els.continueBtn.hidden = false;
-    awaitingContinue = true;
-    return;
-  }
-  ch.options.forEach((opt, idx) => {
-    const b = document.createElement('button');
-    b.className = 'opt';
-    b.innerHTML = `<span class="opt-idx">${'ABC'[idx]}</span><span class="opt-main"><span class="opt-label">${escapeHtml(opt.label)}</span><span class="opt-hint">${escapeHtml(opt.hint)}</span></span><span class="opt-arrow">›</span>`;
-    b.addEventListener('click', () => choose(idx));
-    els.options.appendChild(b);
-  });
+  els.quotes.classList.remove('show');
+  els.notes.classList.remove('show');
+  state.notesOpen = false;
+  els.notesToggle.textContent = '史料注 · 展开';
+  els.notesToggle.setAttribute('aria-expanded', 'false');
+  requestAnimationFrame(() => els.quotes.classList.add('show'));
+  els.notesToggle.hidden = false;
+  els.continueBtn.hidden = false;
+  els.continueBtn.textContent = state.chapter === CHAPTERS.length - 1 ? '天亮了 · 查看史料索引' : `继续 · ${CHAPTERS[state.chapter + 1].cn}`;
+  awaitingContinue = true;
 }
 
 function renderChapter() {
   const ch = CHAPTERS[state.chapter];
   els.stage.className = 'stage scene-' + ch.scene;
   els.chapterNo.textContent = ch.cn;
+  els.chapterTime.textContent = ch.time;
   els.chapterTitle.textContent = ch.title;
-  els.sceneBadge.textContent = ch.interp ? '插叙 · 另一视角' : `第 ${state.chapter + 1} / ${CHAPTERS.length} 幕`;
-  const enterKey = 'entered_' + state.chapter;
-  if (ch.onEnter && !state.flags[enterKey]) { ch.onEnter(state); state.flags[enterKey] = true; clampState(state); }
+  els.sceneBadge.textContent = ch.interp ? '倒叙 · 同一时刻 · 另一视角' : `第 ${state.chapter + 1} / ${CHAPTERS.length} 幕 · 史料纪事`;
+  renderMap();
   renderHud();
+  renderQuotes(ch);
+  renderNotes(ch);
   saveLocal();
   sfx(ch.scene === 'gun' ? 'gun' : ch.scene === 'fall' ? 'fall' : ch.scene === 'enemy' ? 'step' : 'wind');
-  typeText(typeof ch.text === 'function' ? ch.text(state) : ch.text);
-}
-
-function choose(idx) {
-  const ch = CHAPTERS[state.chapter];
-  const opt = ch.options[idx];
-  if (!opt || awaitingContinue) return;
-  sfx('click');
-  opt.apply(state);
-  clampState(state);
-  state.history.push({ chapter: state.chapter, label: opt.label, at: clockOf(state) });
-  renderHud();
-  saveLocal();
-  els.options.innerHTML = '';
-  els.echo.textContent = opt.echo;
-  els.echo.classList.add('show');
-  els.continueBtn.textContent = state.chapter === CHAPTERS.length - 1 ? '天亮了' : '继续';
-  els.continueBtn.hidden = false;
-  awaitingContinue = true;
+  typeText(ch.text);
 }
 
 function advance() {
@@ -428,6 +462,38 @@ function advance() {
   state.chapter += 1;
   renderChapter();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ---------------- 档案浮层 ---------------- */
+
+const ARCHIVE = {
+  timeline: () => TIMELINE.map((e) => `
+    <li class="tl-item"><span class="tl-time">${escapeHtml(e.t)}</span>
+      <p>${escapeHtml(e.label)}</p><div class="tl-src">${srcChips(e.ids)}</div></li>`).join(''),
+  people: () => PEOPLE.map((p) => `
+    <li class="ar-item"><b>${escapeHtml(p[0])}</b><p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`).join(''),
+  places: () => PLACES.map((p) => `
+    <li class="ar-item"><b>${escapeHtml(p[0])}</b><p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`).join(''),
+  objects: () => OBJECTS.map((p) => `
+    <li class="ar-item"><b>${escapeHtml(p[0])}</b><p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`).join(''),
+  sources: () => SOURCES.map((s) => `
+    <li class="ar-item src-item"><b>${s.id} · ${escapeHtml(s.org)}</b>
+      <p>${escapeHtml(s.name)}${s.year ? ' · ' + escapeHtml(s.year) : ''}</p>
+      <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a></li>`).join('')
+};
+
+function renderArchive() {
+  els.archiveTabs.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === archiveTab);
+    b.setAttribute('aria-selected', String(b.dataset.tab === archiveTab));
+  });
+  const cls = archiveTab === 'timeline' ? 'tl-list' : 'ar-list';
+  els.archiveBody.innerHTML = `<ul class="${cls}">${ARCHIVE[archiveTab]()}</ul>`;
+}
+function toggleArchive(open) {
+  els.archive.hidden = !open;
+  els.archiveBtn.setAttribute('aria-expanded', String(open));
+  if (open) { renderArchive(); sfx('click'); }
 }
 
 /* ---------------- 存档 / 结算 ---------------- */
@@ -445,51 +511,35 @@ function loadLocal() {
   } catch (e) { return null; }
 }
 
-function pushRecord(payload) {
+function pushRecord() {
   fetch(API_RECORD, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({
+      at: new Date().toISOString(),
+      event: '1936-12-12',
+      chapters: CHAPTERS.length,
+      sources: SOURCES.length,
+      finishedChapter: CHAPTERS[state.chapter].title
+    })
   }).then((r) => r.ok ? r.json() : null)
-    .then((d) => {
-      // 服务端未绑定 KV 时静默降级，本地存档已保留完整行迹
-      if (d && d.stored === false) els.ending.dataset.server = 'local';
-    }).catch(() => {});
+    .then((d) => { if (d && d.stored === false) els.ending.dataset.server = 'local'; })
+    .catch(() => {});
 }
 
 function showEnding() {
-  const s = state;
   els.hud.hidden = true;
   els.stage.hidden = true;
   els.ending.hidden = false;
-  const elapsed = s.minute;
-  const tone = s.injury >= 60 ? '腰脚的伤几乎撑不住身子' : s.injury >= 35 ? '腰上一直隐隐作痛' : '尚能自己站稳';
-  const search = s.alert >= 70 ? '搜山的队伍已经铺满整面北坡' : s.alert >= 40 ? '封锁线正一层层往山上收' : '山口才刚封上不久';
-  const leftList = s.left.slice();
-  if (s.shoeLost) leftList.push('一只鞋');
-
-  const lines = s.history.map((h) =>
-    `<li><span>${escapeHtml(h.at)}</span>${escapeHtml(h.label)}</li>`).join('');
-
   els.endingBody.innerHTML = `
-    <div class="end-grid">
-      <div><span>终局时刻</span><b>凌晨 ${clockOf(s)}</b></div>
-      <div><span>历时</span><b>${elapsed} 分钟</b></div>
-      <div><span>伤势</span><b>${s.injury} / 100</b></div>
-      <div><span>搜山强度</span><b>${s.alert} / 100</b></div>
-    </div>
-    <p class="end-line">${escapeHtml(tone)}；${escapeHtml(search)}。</p>
-    <p class="end-line">房内与沟中留下的：${escapeHtml(leftList.length ? leftList.join('、') : '无')}。</p>
-    <h3>这一夜的行迹</h3>
-    <ol class="end-log">${lines}</ol>
-    <p class="end-note">史注：据通行记述，一九三六年十二月十二日凌晨，华清池五间厅枪声骤起，住者由东侧翻后墙出，跌入墙外沟壑伤及腰足，经侍卫搀扶背负攀上骊山北坡，匿于半山腰巨石夹缝，晨间被搜山队伍发现后架下山。房内被褥余温与未及带走的随身物件，是判断「人未远走」的线索。本作在细节取舍上作了叙事化处理，非史料考据。</p>
+    <p class="end-lead">一九三六年十二月十二日，凌晨五时至上午九时许。从华清池五间厅三号房，到骊山西绣岭虎斑石岩隙，再到西安绥靖公署新城大楼东厢房。</p>
+    <h3>当日时间轴</h3>
+    <ul class="tl-list end-tl">${ARCHIVE.timeline()}</ul>
+    <h3>史料索引 · ${SOURCES.length} 种</h3>
+    <ul class="ar-list end-src">${ARCHIVE.sources()}</ul>
+    <p class="end-note">本作八幕依用户给定的八个节点展开，叙述、人名、番号、地名、器物、时刻与引语均取自上列公开史料及亲历者回忆；回忆录彼此出入处，以「异文」并列标注，不作取舍。时刻中带「约」「×」者为史料未载精确分钟，仅据「凌晨五时」「晨曦初露」「天色微明」「上午9时许」等表述推定。音效为程序生成的环境氛围音，非史料录音。</p>
   `;
-  pushRecord({
-    at: new Date().toISOString(),
-    clock: clockOf(s),
-    elapsed, injury: s.injury, alert: s.alert,
-    left: leftList, choices: s.history.map((h) => h.label)
-  });
+  pushRecord();
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
   sfx('wind');
 }
@@ -508,13 +558,29 @@ function start(fresh) {
 function init() {
   const saved = loadLocal();
   els.bootResume.hidden = !saved;
-  if (saved) els.bootResume.textContent = `续上一夜 · 凌晨 ${clockOf(saved)} · ${CHAPTERS[saved.chapter].cn}`;
-  els.bootNew.textContent = saved ? '重新开始这一夜' : '开始';
+  if (saved) els.bootResume.textContent = `续读 · ${CHAPTERS[saved.chapter].cn} ${CHAPTERS[saved.chapter].title}`;
+  els.bootNew.textContent = saved ? '从其一重新开始' : '开始';
   els.bootNew.addEventListener('click', () => { ensureAudio(); sfx('click'); start(true); });
   els.bootResume.addEventListener('click', () => { ensureAudio(); sfx('click'); start(false); });
   els.continueBtn.addEventListener('click', () => { sfx('step'); advance(); });
   els.narrative.addEventListener('click', skipTyping);
   els.endingRestart.addEventListener('click', () => { sfx('click'); start(true); });
+  els.notesToggle.addEventListener('click', () => {
+    state.notesOpen = !state.notesOpen;
+    els.notes.classList.toggle('show', state.notesOpen);
+    els.notesToggle.textContent = state.notesOpen ? '史料注 · 收起' : '史料注 · 展开';
+    els.notesToggle.setAttribute('aria-expanded', String(state.notesOpen));
+    sfx('click');
+  });
+  els.archiveBtn.addEventListener('click', () => toggleArchive(els.archive.hidden));
+  els.archiveClose.addEventListener('click', () => toggleArchive(false));
+  els.archiveTabs.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tab]');
+    if (!b) return;
+    archiveTab = b.dataset.tab;
+    renderArchive();
+    sfx('click');
+  });
   els.soundBtn.addEventListener('click', () => {
     soundOn = !soundOn;
     localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0');
@@ -525,9 +591,8 @@ function init() {
   els.soundBtn.textContent = soundOn ? '声 · 开' : '声 · 关';
   els.soundBtn.setAttribute('aria-pressed', String(soundOn));
 
-  // 章节元数据由 Pages Function 提供；静态环境下降级为内置章节数
   fetch('/api/meta').then((r) => r.ok ? r.json() : null).then((d) => {
-    if (d && d.chapters) document.title = `${d.title} · ${d.chapters} 幕纪事`;
+    if (d && d.chapters) document.title = `${d.title} · ${d.subtitle}`;
   }).catch(() => {});
 }
 

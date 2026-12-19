@@ -1,10 +1,15 @@
 // Pages Function: GET /api/meta
-// 返回叙事元数据。无需任何绑定，部署即可用。
+// 返回史料纪事元数据。无需任何绑定，部署即可用。
 const META = {
   title: '五间厅之夜',
   chapters: 8,
+  subtitle: '史料纪事 · 八幕 · 附出处',
+  event: '西安事变',
+  date: '1936-12-12',
   startClock: '05:00',
-  subtitle: '八幕纪事 · 从枪声到下山',
+  endClock: '约 09:00',
+  route: '华清池五间厅 → 骊山虎斑石 → 西安新城大楼',
+  sources: 16,
   runtime: 'cloudflare-pages-functions'
 };
 

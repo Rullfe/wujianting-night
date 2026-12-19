@@ -2,7 +2,7 @@
   "name": "wujianting-night",
   "version": "1.0.0",
   "private": true,
-  "description": "五间厅之夜 — 八幕纪事体互动叙事，Cloudflare Pages + Functions",
+  "description": "五间厅之夜·史料纪事 — 西安事变八幕史实复原（Cloudflare Pages + Functions）",
   "scripts": {
     "dev": "wrangler pages dev public",
     "deploy": "wrangler pages deploy public",
