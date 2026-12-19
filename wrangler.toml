@@ -1,0 +1,12 @@
+# Cloudflare Pages + Workers(Functions) 配置
+name = "wujianting-night"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "public"
+
+# 可选：开启边缘存档（不配置也能部署，/api/record 会自动降级为本地存档）
+# 创建：npx wrangler kv namespace create GAME_KV
+# 然后把返回的 id 填入下面，并在 Pages 项目 → Settings → Bindings 中绑定同名 GAME_KV
+# [[kv_namespaces]]
+# binding = "GAME_KV"
+# id = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"

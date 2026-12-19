@@ -1,0 +1,14 @@
+{
+  "name": "wujianting-night",
+  "version": "1.0.0",
+  "private": true,
+  "description": "五间厅之夜 — 八幕纪事体互动叙事，Cloudflare Pages + Functions",
+  "scripts": {
+    "dev": "wrangler pages dev public",
+    "deploy": "wrangler pages deploy public",
+    "check": "node --check public/game.js && node --check functions/api/meta.js && node --check functions/api/record.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

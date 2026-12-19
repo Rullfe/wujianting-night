@@ -1,0 +1,9 @@
+# Cloudflare Pages 自定义响应头
+/styles.css
+  Cache-Control: public, max-age=86400
+/game.js
+  Cache-Control: public, max-age=3600
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
