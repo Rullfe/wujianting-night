@@ -4,6 +4,10 @@
 
 剧情依用户给定的八个节点展开：枪声惊醒 → 东侧后门突围 → 跌落墙外沟壑 → 攀爬后山北坡 → 巨石旁隐蔽 → 卧房被发现异常（插叙视角）→ 视线暴露 → 被架下山。选择只改变过程状态（时刻、伤势、搜山强度、随身/遗落物品），不改变这一夜的去处。
 
+**线上地址**：https://wujianting-night.pages.dev
+
+仓库已配置 GitHub Actions（`.github/workflows/deploy.yml`）：向 `main` 推送即自动部署到 Cloudflare Pages，并校验 `/api/meta`、`/api/record`。所需凭证为仓库 Secrets 中的 `CLOUDFLARE_API_TOKEN`（Account → Cloudflare Pages: Edit 即可），Account ID 由 workflow 自动解析。
+
 ## 目录结构
 
 ```
