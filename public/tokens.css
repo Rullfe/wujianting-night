@@ -1,0 +1,64 @@
+/* 设计令牌 · 派生自 android-game-ui-craft/schemas/ui-token.schema.json
+ * 主题由示例的紫罗兰换成「史料夜色 · 古铜金」，键名与数值结构保持一致。
+ * 组件里不写死颜色/间距/圆角/时长，一律引用这里的变量。
+ */
+:root{
+  /* color */
+  --c-bg:#0b0e12;
+  --c-surface1:#121821;
+  --c-surface2:#1a2230;
+  --c-surface3:#252f3d;
+  --c-surface4:#33404f;
+  --c-outline:#72767e;
+  --c-text:#f0e9dc;
+  --c-text-dim:#b6b7bf;
+  --c-primary:#d9b878;
+  --c-primary-pressed:#c09d5d;
+  --c-on-primary:#17130c;
+  --c-accent:#b7554a;
+  --c-success:#8fbd83;
+  --c-warning:#e0b45c;
+  --c-danger:#ec5b57;
+  --c-scrim:#05070a;
+  --c-line:rgba(217,184,120,.20);
+  --c-hair:rgba(255,255,255,.07);
+
+  /* spacing */
+  --sp-xs:4px; --sp-s:8px; --sp-m:12px; --sp-l:16px; --sp-xl:24px; --sp-xxl:32px;
+
+  /* radius */
+  --r-chip:999px; --r-button:8px; --r-card:14px; --r-panel:20px;
+
+  /* type */
+  --t-display:40px; --t-title:24px; --t-body:16px; --t-label:13px; --t-numeric:28px;
+  --lh-display:44px; --lh-title:30px; --lh-body:24px; --lh-label:18px;
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+
+  /* motion */
+  --mo-instant:80ms; --mo-fast:140ms; --mo-base:220ms; --mo-slow:360ms; --mo-emphasis:520ms;
+  --mo-out:cubic-bezier(0.16, 1, 0.30, 1);
+  --mo-in:cubic-bezier(0.55, 0, 0.85, 0.35);
+  --mo-in-out:cubic-bezier(0.65, 0, 0.35, 1);
+  --mo-back-out:cubic-bezier(0.34, 1.56, 0.64, 1);
+  --mo-step:cubic-bezier(0.9, 0, 0.1, 1);
+
+  /* HUD 尺寸表（dp→px，移动端 1dp≈1px） */
+  --hud-top:60px;
+  --touch-min:48px;
+  --stick-base:130px; --stick-head:56px; --stick-dead:0.15;
+  --action-size:88px;
+  --panel-max:560px;
+
+  /* 对比度自检（text/bg 等，由 scripts/check_contrast.py 口径计算） */
+  --check-text-on-bg:16.02;
+  --check-dim-on-surface2:7.99;
+  --check-onprimary-on-primary:9.76;
+  --check-outline-on-bg:4.24;
+}
+
+/* 减少动态效果：只保留颜色/透明度变化，去掉震动与粒子 */
+[data-motion="reduced"]{ --mo-instant:1ms; --mo-fast:1ms; --mo-base:1ms; --mo-slow:1ms; --mo-emphasis:1ms; }
+@media (prefers-reduced-motion:reduce){
+  :root{ --mo-instant:1ms; --mo-fast:1ms; --mo-base:1ms; --mo-slow:1ms; --mo-emphasis:1ms; }
+}

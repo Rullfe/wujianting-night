@@ -1,15 +1,9 @@
-/* 《五间厅之夜》· 史料纪事 · 考据版
+/* 《五间厅之夜》· 3D 史料纪事
  * 一九三六年十二月十二日，临潼华清池 → 骊山西绣岭 → 西安新城大楼
  * 全部叙述取自公开史料与亲历者回忆，异文并存处逐条标注。
- * 玩法：史实不可更改，玩家以「考据者」身份辨析出处、排线索、解锁档案。
- * 原生 JS，无框架、无外部资源；Cloudflare Pages 静态托管 + Functions(/api/*)
+ * 3D 交互：摇杆行走八处现场，辨析史料出处；史实不可更改。
+ * 原生 JS + 本地 Three.js；Cloudflare Pages 静态托管 + Functions(/api/*)
  */
-
-const SAVE_KEY = 'wujianting_night_save_v3';
-const SOUND_KEY = 'wujianting_night_sound_v1';
-const API_RECORD = '/api/record';
-
-/* ---------------- 史料索引 ---------------- */
 
 const SOURCES = [
   { id: 'S1', name: '《1936年12月12日 华清池里改变历史的枪声》', org: '人民网', year: '2016', url: 'https://m.people.cn/n4/2016/1212/c2771-8068873.html' },
@@ -375,26 +369,36 @@ function unlockedCount() {
     : 0);
 }
 
-/* ---------------- 状态 ---------------- */
+/* ---------------- 3D 版状态机 / UI 层 ---------------- */
+
+import { createWorld, PATH } from './world3d.js';
+
+const SAVE_KEY = 'wujianting_night_save_v4';
+const SOUND_KEY = 'wujianting_night_sound_v1';
+const MOTION_KEY = 'wujianting_night_motion_v1';
+const API_RECORD = '/api/record';
 
 function initialState() {
   return {
     chapter: 0, notesOpen: false,
-    answers: [],          // 每题 { ok, picked } 或 { ok, order }
-    orderDraft: [],
-    streak: 0, bestStreak: 0
+    answers: [], orderDraft: [],
+    streak: 0, bestStreak: 0,
+    motion: localStorage.getItem(MOTION_KEY) === 'reduced' ? 'reduced' : 'full',
+    started: false
   };
 }
 let state = initialState();
-let typingTimer = null;
-let typedFull = '';
+let world = null;
+let mode = 'boot';                 // boot | explore | chapter | ending
+let typingTimer = null, typedFull = '';
 let awaitingContinue = false;
 let archiveTab = 'timeline';
+let nearIndex = -1;
 
 let audioCtx = null;
 let soundOn = localStorage.getItem(SOUND_KEY) === '1';
 
-/* ---------------- 音效（氛围合成音，非史料） ---------------- */
+/* ---------------- 音效 / 触觉（三通道反馈） ---------------- */
 
 function ensureAudio() {
   if (!audioCtx) {
@@ -429,17 +433,24 @@ function sfx(kind) {
     else if (kind === 'click') noiseBurst(0.05, 0.03, 1800);
     else if (kind === 'right') noiseBurst(0.12, 0.06, 1100);
     else if (kind === 'wrong') noiseBurst(0.18, 0.06, 380);
+    else if (kind === 'arrive') noiseBurst(0.35, 0.07, 720);
   } catch (e) { /* 静默降级 */ }
+}
+function haptic(pattern) {
+  if (state.motion === 'reduced') return;
+  try { navigator.vibrate && navigator.vibrate(pattern); } catch (e) {}
 }
 
 /* ---------------- DOM ---------------- */
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-['boot', 'bootNew', 'bootResume', 'hud', 'clock', 'place', 'coord', 'quizScore', 'progress',
- 'archiveBtn', 'archive', 'archiveClose', 'archiveTabs', 'archiveBody',
- 'stage', 'chapterNo', 'chapterTime', 'chapterTitle', 'sceneBadge', 'map',
- 'narrative', 'quotes', 'notesToggle', 'notes', 'quiz', 'continueBtn', 'soundBtn',
+['world', 'loading', 'loadingText', 'loadFill', 'boot', 'bootNew', 'bootResume',
+ 'hud', 'clock', 'place', 'coord', 'quizScore', 'archiveBtn', 'soundBtn', 'motionBtn',
+ 'progress', 'objName', 'objDist', 'controls', 'stick', 'stickHead', 'autoBtn', 'interactBtn',
+ 'chapter', 'chapterPanel', 'chapterNo', 'chapterTime', 'chapterTitle', 'sceneBadge',
+ 'narrative', 'quotes', 'notesToggle', 'notes', 'quiz', 'continueBtn',
+ 'archive', 'archiveClose', 'archiveTabs', 'archiveBody',
  'ending', 'endingBody', 'endingRestart'].forEach((k) => { els[k] = $(k); });
 
 function escapeHtml(t) {
@@ -452,44 +463,7 @@ function srcChips(ids) {
 }
 function score() { return state.answers.filter((a) => a && a.ok).length; }
 
-/* ---------------- 骊山剖面示意图（按真实地名标注） ---------------- */
-
-const MAP_MARKS = [
-  { x: 30, y: 126, label: '五间厅' },
-  { x: 62, y: 118, label: '后墙·沟' },
-  { x: 96, y: 100, label: '北坡' },
-  { x: 143, y: 84, label: '攀爬' },
-  { x: 190, y: 66, label: '虎斑石' },
-  { x: 232, y: 62, label: '卧房' },
-  { x: 190, y: 66, label: '被发现' },
-  { x: 286, y: 126, label: '新城大楼' }
-];
-
-function renderMap() {
-  const now = CHAPTERS[state.chapter].mark;
-  const pts = MAP_MARKS.map((m, i) =>
-    `<g class="mk ${i === now ? 'now' : ''} ${i < now ? 'past' : ''}" transform="translate(${m.x},${m.y})">
-       <circle class="mk-ring" r="${i === now ? 7 : 3.2}"/><circle class="mk-dot" r="2"/>
-     </g>`).join('');
-  els.map.innerHTML = `
-  <svg viewBox="0 0 320 152" role="img" aria-label="骊山北坡示意：五间厅、后墙沟壑、虎斑石、西安方向">
-    <defs>
-      <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#2a3440"/><stop offset="1" stop-color="#131a23"/>
-      </linearGradient>
-    </defs>
-    <path class="hill-fill" d="M0,140 L26,136 L64,120 L104,98 L146,78 L186,60 L214,54 L246,66 L282,96 L320,140 Z" fill="url(#hill)"/>
-    <path class="hill-line" d="M0,140 L26,136 L64,120 L104,98 L146,78 L186,60 L214,54 L246,66 L282,96 L320,140"/>
-    <path class="hill-line soft" d="M8,140 L60,130 L120,112 L180,90 L240,84 L312,138"/>
-    <path class="route" d="M30,126 L62,118 L96,100 L143,84 L190,66"/>
-    <path class="route dash" d="M190,66 L286,126"/>
-    ${pts}
-    <text x="8" y="150" class="map-cap">华清池 · 骊山北麓</text>
-    <text x="312" y="150" text-anchor="end" class="map-cap">西安方向</text>
-  </svg>`;
-}
-
-/* ---------------- 渲染 ---------------- */
+/* ---------------- HUD ---------------- */
 
 function renderHud() {
   const ch = CHAPTERS[state.chapter];
@@ -501,6 +475,29 @@ function renderHud() {
     `<i class="dot ${i < state.chapter ? 'done' : ''} ${i === state.chapter ? 'now' : ''}" title="${c.cn} ${c.title}"></i>`
   ).join('');
 }
+function animateScore(to) {
+  if (state.motion === 'reduced') { els.quizScore.textContent = `考据 ${to}/${QUIZ.length}`; return; }
+  const from = Math.max(0, to - 1), t0 = performance.now();
+  els.quizScore.classList.add('bump');
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 600);
+    const e = 1 - Math.pow(1 - k, 3);
+    els.quizScore.textContent = `考据 ${Math.round(from + (to - from) * e)}/${QUIZ.length}`;
+    if (k < 1) requestAnimationFrame(step); else els.quizScore.classList.remove('bump');
+  };
+  requestAnimationFrame(step);
+}
+function updateObjective() {
+  if (!world || mode !== 'explore') return;
+  const ch = CHAPTERS[state.chapter];
+  els.objName.textContent = `${ch.cn} · ${ch.title}`;
+  const d = world.distanceTo(state.chapter);
+  els.objDist.textContent = nearIndex === state.chapter
+    ? '已到达 · 点击交互' : `距现场约 ${Math.max(1, Math.round(d))} 步 · 走向金色光柱`;
+  els.interactBtn.disabled = !(nearIndex === state.chapter);
+}
+
+/* ---------------- 章节文本 / 引文 / 史料注 ---------------- */
 
 function renderQuotes(ch) {
   els.quotes.innerHTML = ch.quotes.map((q) => `
@@ -509,7 +506,6 @@ function renderQuotes(ch) {
       <cite>${escapeHtml(q.who)} ${srcChips(q.ids)}</cite>
     </blockquote>`).join('');
 }
-
 function renderNotes(ch) {
   els.notes.innerHTML = `<div class="notes-inner">
     <p class="notes-lead">本幕史料出处与异文并存说明 · ${ch.notes.length} 条</p>
@@ -522,115 +518,6 @@ function renderNotes(ch) {
     <p class="notes-foot">编号对应页末「史料索引」；异文处并列呈现，不择一为真。</p>
   </div>`;
 }
-
-/* ---------------- 考据题 ---------------- */
-
-function quizHead(q, i) {
-  return `<div class="quiz-head"><span class="quiz-tag">考据 · ${escapeHtml(q.tag)}</span>
-    <span class="quiz-num">${i + 1} / ${QUIZ.length}</span></div>
-    <p class="quiz-q">${escapeHtml(q.q)}</p>`;
-}
-function quizFact(q, ok) {
-  return `<div class="quiz-fact ${ok ? 'right' : 'wrong'}">
-    <b>${ok ? '✓ 考据无误' : '✗ 再看一眼'}</b>
-    <p>${escapeHtml(q.fact)}</p>
-    <div class="quiz-fact-src">依据 ${srcChips(q.src)}</div>
-  </div>`;
-}
-
-function renderQuiz() {
-  const i = state.chapter;
-  const q = QUIZ[i];
-  const ans = state.answers[i];
-  if (ans) {
-    if (q.type === 'single') {
-      els.quiz.innerHTML = `<div class="quiz done">${quizHead(q, i)}
-        <div class="quiz-opts">${q.options.map((o, j) => `
-          <div class="qopt locked ${o.ok ? 'right' : ''} ${ans.picked === j && !o.ok ? 'bad' : ''}">
-            <span class="qopt-idx">${'ABC'[j]}</span><span>${escapeHtml(o.t)}</span>
-            <span class="qopt-mark">${o.ok ? '✓' : (ans.picked === j ? '✗' : '')}</span>
-          </div>`).join('')}</div>${quizFact(q, ans.ok)}</div>`;
-    } else {
-      els.quiz.innerHTML = `<div class="quiz done">${quizHead(q, i)}
-        <ol class="quiz-order">${ans.order.map((k, n) => `
-          <li class="${q.items[k] === q.items[n] ? 'right' : 'bad'}">
-            <span>${n + 1}</span>${escapeHtml(q.items[k])}</li>`).join('')}</ol>
-        ${quizFact(q, ans.ok)}</div>`;
-    }
-    return;
-  }
-
-  if (q.type === 'single') {
-    els.quiz.innerHTML = `<div class="quiz">${quizHead(q, i)}
-      <div class="quiz-opts">${q.options.map((o, j) => `
-        <button class="qopt" data-act="pick" data-i="${j}">
-          <span class="qopt-idx">${'ABC'[j]}</span><span>${escapeHtml(o.t)}</span><span class="qopt-mark">›</span>
-        </button>`).join('')}</div>
-      <p class="quiz-tip">三选项都是史料中出现过的说法 · 作答后立即给出依据</p></div>`;
-  } else {
-    const draft = state.orderDraft;
-    els.quiz.innerHTML = `<div class="quiz">${quizHead(q, i)}
-      <ol class="quiz-order draft">${draft.map((k, n) => `
-        <li class="picked"><span>${n + 1}</span>${escapeHtml(q.items[k])}</li>`).join('')}</ol>
-      <div class="quiz-opts">${q.shuffle.map((k, j) => `
-        <button class="qopt ${draft.includes(k) ? 'used' : ''}" data-act="ord" data-i="${k}" ${draft.includes(k) ? 'disabled' : ''}>
-          <span class="qopt-idx">${'ABCD'[j]}</span><span>${escapeHtml(q.items[k])}</span><span class="qopt-mark">${draft.includes(k) ? '✓' : '›'}</span>
-        </button>`).join('')}</div>
-      <div class="quiz-foot"><button class="qreset" data-act="reset">重排</button>
-        <span>${draft.length} / ${q.items.length} 已排</span></div></div>`;
-  }
-}
-
-function recordAnswer(ok, payload) {
-  const i = state.chapter;
-  state.answers[i] = Object.assign({ ok }, payload);
-  state.streak = ok ? state.streak + 1 : 0;
-  state.bestStreak = Math.max(state.bestStreak, state.streak);
-  state.orderDraft = [];
-  sfx(ok ? 'right' : 'wrong');
-  saveLocal();
-  renderQuiz();
-  renderHud();
-  setContinueLabel();
-  if (ok && state.streak >= 3) {
-    const tag = document.createElement('span');
-    tag.className = 'streak';
-    tag.textContent = `连对 ${state.streak} 题`;
-    els.quiz.appendChild(tag);
-  }
-}
-
-function onQuizClick(e) {
-  const b = e.target.closest('[data-act]');
-  if (!b || state.answers[state.chapter]) return;
-  const q = QUIZ[state.chapter];
-  const act = b.dataset.act;
-  if (act === 'pick') {
-    const j = Number(b.dataset.i);
-    recordAnswer(!!q.options[j].ok, { picked: j });
-  } else if (act === 'ord') {
-    const k = Number(b.dataset.i);
-    if (state.orderDraft.includes(k)) return;
-    state.orderDraft.push(k);
-    if (state.orderDraft.length === q.items.length) {
-      const ok = state.orderDraft.every((v, n) => v === n);
-      recordAnswer(ok, { order: state.orderDraft.slice() });
-    } else { sfx('click'); renderQuiz(); }
-  } else if (act === 'reset') {
-    state.orderDraft = [];
-    sfx('click'); renderQuiz();
-  }
-}
-
-function setContinueLabel() {
-  const answered = !!state.answers[state.chapter];
-  els.continueBtn.textContent = state.chapter === CHAPTERS.length - 1
-    ? (answered ? '天亮了 · 查看考据结果' : '跳过考据 · 查看结果')
-    : (answered ? `继续 · ${CHAPTERS[state.chapter + 1].cn}` : `跳过考据 · 继续 · ${CHAPTERS[state.chapter + 1].cn}`);
-}
-
-/* ---------------- 逐字 ---------------- */
-
 function typeText(text) {
   clearInterval(typingTimer);
   typedFull = text;
@@ -662,37 +549,110 @@ function revealAfterTyping() {
   els.notesToggle.textContent = '史料注 · 展开';
   els.notesToggle.setAttribute('aria-expanded', 'false');
   requestAnimationFrame(() => els.quotes.classList.add('show'));
-  els.notesToggle.hidden = false;
-  els.continueBtn.hidden = false;
   setContinueLabel();
   awaitingContinue = true;
 }
 
-function renderChapter() {
-  const ch = CHAPTERS[state.chapter];
-  els.stage.className = 'stage scene-' + ch.scene;
-  els.chapterNo.textContent = ch.cn;
-  els.chapterTime.textContent = ch.time;
-  els.chapterTitle.textContent = ch.title;
-  els.sceneBadge.textContent = ch.interp ? '倒叙 · 同一时刻 · 另一视角' : `第 ${state.chapter + 1} / ${CHAPTERS.length} 幕 · 史料纪事`;
-  renderMap();
-  renderHud();
-  renderQuotes(ch);
-  renderNotes(ch);
-  renderQuiz();
-  saveLocal();
-  sfx(ch.scene === 'gun' ? 'gun' : ch.scene === 'fall' ? 'fall' : ch.scene === 'enemy' ? 'step' : 'wind');
-  typeText(ch.text);
-}
+/* ---------------- 考据题 ---------------- */
 
-function advance() {
-  if (!awaitingContinue) return;
-  awaitingContinue = false;
-  clearInterval(typingTimer); typingTimer = null;
-  if (state.chapter >= CHAPTERS.length - 1) { showEnding(); return; }
-  state.chapter += 1;
-  renderChapter();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+function quizHead(q, i) {
+  return `<div class="quiz-head"><span class="quiz-tag">考据 · ${escapeHtml(q.tag)}</span>
+    <span class="quiz-num">${i + 1} / ${QUIZ.length}</span></div>
+    <p class="quiz-q">${escapeHtml(q.q)}</p>`;
+}
+function quizFact(q, ok) {
+  return `<div class="quiz-fact ${ok ? 'right' : 'wrong'}">
+    <b>${ok ? '✓ 考据无误' : '✗ 再看一眼'}</b>
+    <p>${escapeHtml(q.fact)}</p>
+    <div class="quiz-fact-src">依据 ${srcChips(q.src)}</div>
+  </div>`;
+}
+function renderQuiz() {
+  const i = state.chapter;
+  const q = QUIZ[i];
+  const ans = state.answers[i];
+  if (ans) {
+    if (q.type === 'single') {
+      els.quiz.innerHTML = `<div class="quiz done">${quizHead(q, i)}
+        <div class="quiz-opts">${q.options.map((o, j) => `
+          <div class="qopt locked ${o.ok ? 'right' : ''} ${ans.picked === j && !o.ok ? 'bad' : ''}">
+            <span class="qopt-idx">${'ABC'[j]}</span><span>${escapeHtml(o.t)}</span>
+            <span class="qopt-mark">${o.ok ? '✓' : (ans.picked === j ? '✗' : '')}</span>
+          </div>`).join('')}</div>${quizFact(q, ans.ok)}</div>`;
+    } else {
+      els.quiz.innerHTML = `<div class="quiz done">${quizHead(q, i)}
+        <ol class="quiz-order">${ans.order.map((k, n) => `
+          <li class="${q.items[k] === q.items[n] ? 'right' : 'bad'}">
+            <span>${n + 1}</span>${escapeHtml(q.items[k])}</li>`).join('')}</ol>
+        ${quizFact(q, ans.ok)}</div>`;
+    }
+    return;
+  }
+  if (q.type === 'single') {
+    els.quiz.innerHTML = `<div class="quiz">${quizHead(q, i)}
+      <div class="quiz-opts">${q.options.map((o, j) => `
+        <button class="qopt" data-act="pick" data-i="${j}">
+          <span class="qopt-idx">${'ABC'[j]}</span><span>${escapeHtml(o.t)}</span><span class="qopt-mark">›</span>
+        </button>`).join('')}</div>
+      <p class="quiz-tip">三选项都是史料中出现过的说法 · 作答后立即给出依据</p></div>`;
+  } else {
+    const draft = state.orderDraft;
+    els.quiz.innerHTML = `<div class="quiz">${quizHead(q, i)}
+      <ol class="quiz-order draft">${draft.map((k, n) => `
+        <li class="picked"><span>${n + 1}</span>${escapeHtml(q.items[k])}</li>`).join('')}</ol>
+      <div class="quiz-opts">${q.shuffle.map((k, j) => `
+        <button class="qopt ${draft.includes(k) ? 'used' : ''}" data-act="ord" data-i="${k}" ${draft.includes(k) ? 'disabled' : ''}>
+          <span class="qopt-idx">${'ABCD'[j]}</span><span>${escapeHtml(q.items[k])}</span><span class="qopt-mark">${draft.includes(k) ? '✓' : '›'}</span>
+        </button>`).join('')}</div>
+      <div class="quiz-foot"><button class="qreset" data-act="reset">重排</button>
+        <span>${draft.length} / ${q.items.length} 已排</span></div></div>`;
+  }
+}
+function recordAnswer(ok, payload) {
+  const i = state.chapter;
+  state.answers[i] = Object.assign({ ok }, payload);
+  state.streak = ok ? state.streak + 1 : 0;
+  state.bestStreak = Math.max(state.bestStreak, state.streak);
+  state.orderDraft = [];
+  sfx(ok ? 'right' : 'wrong');
+  haptic(ok ? 18 : [10, 30, 10]);
+  if (ok && world) { world.burst(i, 10); }
+  saveLocal();
+  renderQuiz();
+  if (ok) animateScore(score()); else els.quizScore.textContent = `考据 ${score()}/${QUIZ.length}`;
+  setContinueLabel();
+  if (ok && state.streak >= 3) {
+    const tag = document.createElement('span');
+    tag.className = 'streak'; tag.textContent = `连对 ${state.streak} 题`;
+    els.quiz.appendChild(tag);
+  }
+}
+function onQuizClick(e) {
+  const b = e.target.closest('[data-act]');
+  if (!b || state.answers[state.chapter]) return;
+  const q = QUIZ[state.chapter];
+  const act = b.dataset.act;
+  if (act === 'pick') {
+    const j = Number(b.dataset.i);
+    recordAnswer(!!q.options[j].ok, { picked: j });
+  } else if (act === 'ord') {
+    const k = Number(b.dataset.i);
+    if (state.orderDraft.includes(k)) return;
+    state.orderDraft.push(k);
+    if (state.orderDraft.length === q.items.length) {
+      const ok = state.orderDraft.every((v, n) => v === n);
+      recordAnswer(ok, { order: state.orderDraft.slice() });
+    } else { sfx('click'); haptic(8); renderQuiz(); }
+  } else if (act === 'reset') {
+    state.orderDraft = [];
+    sfx('click'); renderQuiz();
+  }
+}
+function setContinueLabel() {
+  const answered = !!state.answers[state.chapter];
+  els.continueBtn.textContent = state.chapter === CHAPTERS.length - 1
+    ? (answered ? '天亮了 · 查看考据结果' : '跳过考据 · 查看结果')
+    : (answered ? `继续 · ${CHAPTERS[state.chapter + 1].cn}` : `跳过考据 · 继续 · ${CHAPTERS[state.chapter + 1].cn}`);
 }
 
 /* ---------------- 档案浮层 ---------------- */
@@ -709,13 +669,11 @@ const ARCHIVE = {
       <p>${escapeHtml(s.name)}${s.year ? ' · ' + escapeHtml(s.year) : ''}</p>
       <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a></li>`).join('')
 };
-
 function arItem(key, p) {
   const got = Array.from({ length: state.chapter + 1 }, (_, i) => unlocksFor(i)).flat().includes(key);
   return `<li class="ar-item ${got ? 'got' : 'togo'}"><b>${escapeHtml(p[0])}<span class="ar-badge">${got ? '已解锁' : '未至'}</span></b>
     <p>${escapeHtml(p[1])}</p>${srcChips([p[2]])}</li>`;
 }
-
 function renderArchive() {
   els.archiveTabs.querySelectorAll('button').forEach((b) => {
     b.classList.toggle('on', b.dataset.tab === archiveTab);
@@ -729,7 +687,7 @@ function renderArchive() {
 function toggleArchive(open) {
   els.archive.hidden = !open;
   els.archiveBtn.setAttribute('aria-expanded', String(open));
-  if (open) { renderArchive(); sfx('click'); }
+  if (open) { renderArchive(); sfx('click'); haptic(8); }
 }
 
 /* ---------------- 存档 / 结算 ---------------- */
@@ -743,47 +701,38 @@ function loadLocal() {
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (typeof s.chapter !== 'number' || s.chapter < 0 || s.chapter >= CHAPTERS.length) return null;
-    const d = initialState();
-    return Object.assign(d, s, {
+    return Object.assign(initialState(), s, {
       answers: Array.isArray(s.answers) ? s.answers : [],
       orderDraft: Array.isArray(s.orderDraft) ? s.orderDraft : []
     });
   } catch (e) { return null; }
 }
-
 function rankOf(n) {
   if (n === QUIZ.length) return ['异文辨析者', '八题全中，且已能分辨回忆录之间的彼此出入'];
   if (n >= 6) return ['史料熟读者', '出处与归属大体不错，再看一遍异文条即可'];
   if (n >= 3) return ['初读者', '线索记得几处，档案里还有不少可翻'];
   return ['重读者', '不妨从其一再走一遍，顺手展开每幕史料注'];
 }
-
 function pushRecord() {
   fetch(API_RECORD, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       at: new Date().toISOString(),
-      event: '1936-12-12',
-      chapters: CHAPTERS.length,
-      sources: SOURCES.length,
-      quiz: QUIZ.length,
-      score: score(),
-      bestStreak: state.bestStreak,
-      unlocked: unlockedCount(),
-      finishedChapter: CHAPTERS[state.chapter].title
+      event: '1936-12-12', mode: '3d',
+      chapters: CHAPTERS.length, sources: SOURCES.length,
+      quiz: QUIZ.length, score: score(), bestStreak: state.bestStreak,
+      unlocked: unlockedCount(), finishedChapter: CHAPTERS[state.chapter].title
     })
   }).then((r) => r.ok ? r.json() : null)
     .then((d) => { if (d && d.stored === false) els.ending.dataset.server = 'local'; })
     .catch(() => {});
 }
-
 function showEnding() {
-  els.hud.hidden = true;
-  els.stage.hidden = true;
-  els.ending.hidden = false;
-  const n = score();
-  const [rank, desc] = rankOf(n);
+  mode = 'ending';
+  els.hud.hidden = true; els.controls.hidden = true; els.ending.hidden = false;
+  if (world) world.setEnabled(false);
+  const n = score(), [rank, desc] = rankOf(n);
   const missed = QUIZ.map((q, i) => ({ q, i })).filter((x) => !state.answers[x.i] || !state.answers[x.i].ok);
   els.endingBody.innerHTML = `
     <div class="result">
@@ -794,7 +743,7 @@ function showEnding() {
       <div><span>最长连对</span><b>${state.bestStreak} 题</b></div>
       <div><span>档案解锁</span><b>${unlockedCount()} / ${ARCHIVE_TOTAL}</b></div>
       <div><span>史料来源</span><b>${SOURCES.length} 种</b></div>
-      <div><span>通关幕次</span><b>8 / 8</b></div>
+      <div><span>行走现场</span><b>8 / 8</b></div>
     </div>
     ${missed.length ? `<h3>可再翻的 ${missed.length} 处</h3><ul class="miss-list">${missed.map((x) => `
       <li><span>${CHAPTERS[x.i].cn}</span>${escapeHtml(x.q.q)}<div>${srcChips(x.q.src)}</div></li>`).join('')}</ul>` : '<p class="perfect">八题全中 · 异文并存处也都对上了。</p>'}
@@ -803,61 +752,218 @@ function showEnding() {
     <ul class="tl-list end-tl">${ARCHIVE.timeline()}</ul>
     <h3>史料索引 · ${SOURCES.length} 种</h3>
     <ul class="ar-list end-src">${ARCHIVE.sources()}</ul>
-    <p class="end-note">本作八幕依用户给定的八个节点展开，叙述、人名、番号、地名、器物、时刻与引语均取自上列公开史料及亲历者回忆；回忆录彼此出入处，以「异文」并列标注，不作取舍。考据题的干扰项同样取自史料，仅归属、时序或口径不同，选择不改变史实。时刻中带「约」「×」者为史料未载精确分钟，仅据「凌晨五时」「晨曦初露」「天色微明」「上午9时许」等表述推定。音效为程序生成的环境氛围音，非史料录音。</p>
+    <p class="end-note">本作八幕依给定节点展开，叙述、人名、番号、地名、器物、时刻与引语均取自上列公开史料及亲历者回忆；回忆录彼此出入处，以「异文」并列标注，不作取舍。3D 场景为按真实地名与相对方位程序化生成的示意复原，非测绘图；建筑、山形、植被为氛围表达，不作文物考据依据。考据题的干扰项同样取自史料，仅归属、时序或口径不同，选择不改变史实。时刻中带「约」「×」者为史料未载精确分钟，仅据「凌晨五时」「晨曦初露」「天色微明」「上午9时许」等表述推定。音效为程序生成的环境氛围音，非史料录音。</p>
   `;
   pushRecord();
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
   sfx('wind');
 }
 
-/* ---------------- 启动 ---------------- */
+/* ---------------- 场景交互 ---------------- */
 
-function start(fresh) {
-  state = fresh ? initialState() : (loadLocal() || initialState());
-  els.boot.hidden = true;
-  els.hud.hidden = false;
-  els.stage.hidden = false;
-  els.ending.hidden = true;
-  renderChapter();
+function openChapter() {
+  if (mode !== 'explore' || !world) return;
+  mode = 'chapter';
+  world.setEnabled(false);
+  world.cancelAuto();
+  els.controls.hidden = true;
+  els.chapter.hidden = false;
+  requestAnimationFrame(() => els.chapter.classList.add('show'));
+  const ch = CHAPTERS[state.chapter];
+  els.chapterNo.textContent = ch.cn;
+  els.chapterTime.textContent = ch.time;
+  els.chapterTitle.textContent = ch.title;
+  els.sceneBadge.textContent = ch.interp ? '倒叙 · 回望卧房 · 另一视角' : `第 ${state.chapter + 1} / ${CHAPTERS.length} 处现场 · 史料纪事`;
+  els.chapterPanel.querySelector('.panel-scroll').scrollTop = 0;
+  renderHud(); renderQuotes(ch); renderNotes(ch); renderQuiz();
+  setContinueLabel();
+  sfx(ch.scene === 'gun' ? 'gun' : ch.scene === 'fall' ? 'fall' : ch.scene === 'enemy' ? 'step' : 'wind');
+  haptic([12, 40, 18]);
+  world.burst(state.chapter, 18); world.shake(0.22);
+  saveLocal();
+  typeText(ch.text);
+}
+function closeChapter() {
+  if (mode !== 'chapter') return;
+  awaitingContinue = false;
+  clearInterval(typingTimer); typingTimer = null;
+  els.chapter.classList.remove('show');
+  setTimeout(() => { els.chapter.hidden = true; }, state.motion === 'reduced' ? 1 : 140);
+  if (state.chapter >= CHAPTERS.length - 1) { showEnding(); return; }
+  state.chapter += 1;
+  world.setActive(state.chapter);
+  world.teleport(state.chapter);
+  world.setEnabled(true);
+  els.controls.hidden = false;
+  mode = 'explore';
+  nearIndex = -1;
+  renderHud(); updateObjective(); saveLocal();
+  sfx('step');
 }
 
-function init() {
-  const saved = loadLocal();
-  els.bootResume.hidden = !saved;
-  if (saved) els.bootResume.textContent = `续读 · ${CHAPTERS[saved.chapter].cn} ${CHAPTERS[saved.chapter].title}`;
-  els.bootNew.textContent = saved ? '从其一重新开始' : '开始';
-  els.bootNew.addEventListener('click', () => { ensureAudio(); sfx('click'); start(true); });
-  els.bootResume.addEventListener('click', () => { ensureAudio(); sfx('click'); start(false); });
-  els.continueBtn.addEventListener('click', () => { sfx('step'); advance(); });
+/* ---------------- 摇杆 / 输入 ---------------- */
+
+function bindStick() {
+  let sid = null;
+  const apply = (e) => {
+    const r = els.stick.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const max = r.width / 2 - 26;
+    const d = Math.hypot(dx, dy);
+    if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+    els.stickHead.style.transform = `translate(${dx}px, ${dy}px)`;
+    let nx = dx / max, ny = dy / max;
+    if (Math.hypot(nx, ny) < 0.15) { nx = 0; ny = 0; }
+    world.setStick(nx, ny);
+  };
+  const release = () => {
+    sid = null;
+    els.stickHead.style.transform = '';
+    els.stick.classList.remove('active');
+    if (world) world.setStick(0, 0);
+  };
+  els.stick.addEventListener('pointerdown', (e) => {
+    if (mode !== 'explore') return;
+    sid = e.pointerId;
+    els.stick.setPointerCapture(e.pointerId);
+    els.stick.classList.add('active');
+    apply(e); sfx('click');
+  });
+  els.stick.addEventListener('pointermove', (e) => { if (sid === e.pointerId) apply(e); });
+  els.stick.addEventListener('pointerup', release);
+  els.stick.addEventListener('pointercancel', release);
+}
+function bindButtons() {
+  // 按下即反馈（<=90ms 形变）+ 音 + 触觉，三态在 CSS 中
+  document.querySelectorAll('button').forEach((b) => {
+    b.addEventListener('pointerdown', () => { if (!b.disabled) { sfx('click'); haptic(8); } });
+  });
+  els.bootNew.addEventListener('click', () => { ensureAudio(); startGame(true); });
+  els.bootResume.addEventListener('click', () => { ensureAudio(); startGame(false); });
+  els.interactBtn.addEventListener('click', openChapter);
+  els.autoBtn.addEventListener('click', () => {
+    if (mode !== 'explore' || !world) return;
+    world.autoTo(state.chapter);
+    els.objDist.textContent = '正在沿山路前往…';
+  });
+  els.continueBtn.addEventListener('click', () => { sfx('step'); closeChapter(); });
   els.narrative.addEventListener('click', skipTyping);
-  els.endingRestart.addEventListener('click', () => { sfx('click'); start(true); });
   els.quiz.addEventListener('click', onQuizClick);
   els.notesToggle.addEventListener('click', () => {
     state.notesOpen = !state.notesOpen;
     els.notes.classList.toggle('show', state.notesOpen);
     els.notesToggle.textContent = state.notesOpen ? '史料注 · 收起' : '史料注 · 展开';
     els.notesToggle.setAttribute('aria-expanded', String(state.notesOpen));
-    sfx('click');
   });
   els.archiveBtn.addEventListener('click', () => toggleArchive(els.archive.hidden));
   els.archiveClose.addEventListener('click', () => toggleArchive(false));
   els.archiveTabs.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-tab]');
     if (!b) return;
-    archiveTab = b.dataset.tab;
-    renderArchive();
-    sfx('click');
+    archiveTab = b.dataset.tab; renderArchive();
   });
   els.soundBtn.addEventListener('click', () => {
     soundOn = !soundOn;
     localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0');
-    els.soundBtn.textContent = soundOn ? '声 · 开' : '声 · 关';
+    els.soundBtn.classList.toggle('on', soundOn);
     els.soundBtn.setAttribute('aria-pressed', String(soundOn));
-    if (soundOn) { ensureAudio(); sfx('click'); }
+    if (soundOn) ensureAudio();
   });
-  els.soundBtn.textContent = soundOn ? '声 · 开' : '声 · 关';
+  els.motionBtn.addEventListener('click', () => {
+    state.motion = state.motion === 'full' ? 'reduced' : 'full';
+    localStorage.setItem(MOTION_KEY, state.motion);
+    applyMotion();
+  });
+  els.endingRestart.addEventListener('click', () => {
+    els.ending.hidden = true;
+    startGame(true);
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (!els.archive.hidden) toggleArchive(false); return; }
+    if (e.key.toLowerCase() === 'e' && mode === 'explore' && !els.interactBtn.disabled) openChapter();
+    if (e.key === 'Enter' && mode === 'chapter') closeChapter();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!world) return;
+    if (document.hidden) { world.setEnabled(false); saveLocal(); }
+    else if (mode === 'explore') world.setEnabled(true);
+  });
+}
+function applyMotion() {
+  const reduced = state.motion === 'reduced';
+  document.documentElement.dataset.motion = reduced ? 'reduced' : 'full';
+  els.motionBtn.classList.toggle('on', !reduced);
+  els.motionBtn.setAttribute('aria-pressed', String(!reduced));
+  if (world) world.setMotion(state.motion);
+}
+function bindSoundLabel() {
+  els.soundBtn.classList.toggle('on', soundOn);
   els.soundBtn.setAttribute('aria-pressed', String(soundOn));
+}
 
+/* ---------------- 启动 ---------------- */
+
+function startGame(fresh) {
+  state = fresh ? initialState() : (loadLocal() || initialState());
+  state.started = true;
+  els.boot.hidden = true;
+  els.ending.hidden = true;
+  els.chapter.hidden = true; els.chapter.classList.remove('show');
+  els.loading.hidden = false;
+  els.loadingText.textContent = '正在生成骊山地形…';
+  els.loadFill.style.width = '28%';
+  applyMotion();
+  renderHud();
+
+  // 加载 >400ms 必须有可见进度；分步让出一帧再建场景
+  setTimeout(() => {
+    els.loadingText.textContent = '正在标注八处现场…';
+    els.loadFill.style.width = '62%';
+    setTimeout(() => {
+      if (!world) {
+        try {
+          world = createWorld(els.world, {
+            labelOf: (i) => `${CHAPTERS[i].cn} · ${CHAPTERS[i].title}`,
+            onProximity: (near) => {
+              nearIndex = near;
+              if (mode === 'explore') updateObjective();
+            },
+            onArrive: () => {
+              sfx('arrive'); haptic(15);
+              if (mode === 'explore') updateObjective();
+            }
+          });
+          world.setMotion(state.motion);
+          bindStick();
+        } catch (e) {
+          els.loadingText.textContent = '此设备无法启动 3D 场景，请更新浏览器后重试';
+          els.loadFill.style.width = '100%';
+          return;
+        }
+      }
+      els.loadFill.style.width = '100%';
+      els.loadingText.textContent = '就绪';
+      setTimeout(() => {
+        els.loading.hidden = true;
+        els.hud.hidden = false; els.controls.hidden = false;
+        world.setActive(state.chapter);
+        world.teleport(state.chapter);
+        world.setEnabled(true);
+        mode = 'explore';
+        nearIndex = -1;
+        renderHud(); updateObjective(); saveLocal();
+        setInterval(() => { if (mode === 'explore') updateObjective(); }, 320);
+      }, state.motion === 'reduced' ? 0 : 180);
+    }, state.motion === 'reduced' ? 0 : 260);
+  }, state.motion === 'reduced' ? 0 : 200);
+}
+
+function init() {
+  const saved = loadLocal();
+  els.bootResume.hidden = !saved;
+  if (saved) els.bootResume.textContent = `续读 · ${CHAPTERS[saved.chapter].cn} ${CHAPTERS[saved.chapter].title}`;
+  els.bootNew.textContent = saved ? '从其一重新开始' : '进入骊山';
+  bindButtons(); bindSoundLabel(); applyMotion();
   fetch('/api/meta').then((r) => r.ok ? r.json() : null).then((d) => {
     if (d && d.chapters) document.title = `${d.title} · ${d.subtitle}`;
   }).catch(() => {});

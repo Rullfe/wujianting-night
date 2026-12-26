@@ -3,7 +3,8 @@
 const META = {
   title: '五间厅之夜',
   chapters: 8,
-  subtitle: '史料纪事 · 八幕 · 考据',
+  subtitle: '3D 史料纪事 · 八幕 · 考据',
+  mode: '3d',
   event: '西安事变',
   date: '1936-12-12',
   startClock: '05:00',

@@ -1,8 +1,14 @@
 # Cloudflare Pages 自定义响应头
 /styles.css
   Cache-Control: public, max-age=86400
+/tokens.css
+  Cache-Control: public, max-age=86400
 /game.js
   Cache-Control: public, max-age=3600
+/world3d.js
+  Cache-Control: public, max-age=3600
+/vendor/*
+  Cache-Control: public, max-age=604800
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

@@ -39,6 +39,7 @@ export async function onRequestPost({ request, env }) {
     id: crypto.randomUUID(),
     at: typeof body.at === 'string' ? body.at.slice(0, 40) : new Date().toISOString(),
     event: String(body.event || '').slice(0, 16),
+    mode: String(body.mode || '').slice(0, 12),
     chapters: Number(body.chapters) || 0,
     sources: Number(body.sources) || 0,
     quiz: Number(body.quiz) || 0,

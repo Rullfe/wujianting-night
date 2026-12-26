@@ -65,7 +65,7 @@ jobs:
         run: |
           url="https://$PROJECT.pages.dev"
           for i in $(seq 1 10); do
-            if curl -sS -f "$url/api/meta" | jq -e '.chapters == 8 and .title == "五间厅之夜"' >/dev/null; then break; fi
+            if curl -sS -f "$url/api/meta" | jq -e '.chapters == 8 and .title == "五间厅之夜" and .mode == "3d"' >/dev/null; then break; fi
             echo "waiting for deployment... ($i)"; sleep 10
           done
           curl -sS -f "$url/api/meta" | jq '{title,chapters,startClock,runtime}'
